@@ -88,14 +88,14 @@ export const NAV: NavModule[] = [
                 ],
             },
             {
-                // UI Spec v1.2 A3: catalogs (§3.16 / §3.17) — screens not built yet → ComingSoon; P5 = the roadmap phase of
-                // auto-journal ("Rủi ro NCC & hạch toán"), which these catalogs feed.
+                // UI Spec v1.2 A3: catalogs (§3.16 / §3.17) — built 2026-12-02 (record
+                // docs/features/weinvoice/weinvoice-ledger-catalog-v1-2-2026-12-02.md); they feed the auto-journal.
                 key: "catalog",
                 items: [
-                    { key: "accounts", href: "/tax/accounts", icon: ListTree, phase: "P5" },
-                    { key: "items", href: "/tax/items", icon: Boxes, phase: "P5" },
-                    { key: "item_groups", href: "/tax/item-groups", icon: FolderTree, phase: "P5" },
-                    { key: "units", href: "/tax/units", icon: Ruler, phase: "P5" },
+                    { key: "accounts", href: "/tax/accounts", icon: ListTree, phase: "MVP" },
+                    { key: "items", href: "/tax/items", icon: Boxes, phase: "MVP" },
+                    { key: "item_groups", href: "/tax/item-groups", icon: FolderTree, phase: "MVP" },
+                    { key: "units", href: "/tax/units", icon: Ruler, phase: "MVP" },
                 ],
             },
         ],

@@ -24,9 +24,9 @@ Top-nav module → sidebar group → screen. Map: [lib/weinvoice/nav.ts](../../.
 | Invoices › Sources | `/sources/upload` | [UploadPage](../../../components/upload/UploadPage.tsx) | MVP |
 | Invoices › Sync | `/sync/history`, `/sync/bulk` | [SyncPages](../../../components/sync/SyncPages.tsx) | MVP |
 | Tax | `/tax/filed` | [FiledPage](../../../components/tax/FiledPage.tsx) | MVP |
-| Tax | `/tax/journal` | [JournalPage](../../../components/tax/JournalPage.tsx) | MVP |
+| Tax | `/tax/journal` | [JournalPage](../../../components/tax/JournalPage.tsx) | MVP — UI Spec v1.2 §3.9 (saved vouchers, rules, VAT reconciliation, MISA files), API mode only ([record](weinvoice-auto-journal-v1-2-2026-12-02.md)) |
 | Tax | `/tax/vat-return` | [VatReturnPage](../../../components/tax/VatReturnPage.tsx) | API mode only — [record](weinvoice-vat-declaration-engine-invoices-2026-11-25.md) |
-| Tax › Catalogs | `/tax/accounts`, `/tax/items`, `/tax/item-groups`, `/tax/units` | [ComingSoon](../../../components/soon/ComingSoon.tsx) | P5 badge — UI Spec v1.2 A3 menu group "Danh mục"; screens not built ([record](weinvoice-invoice-screen-v1-2-2026-11-27.md)) |
+| Tax › Catalogs | `/tax/accounts`, `/tax/items`, `/tax/item-groups`, `/tax/units` | [AccountsPage](../../../components/tax/AccountsPage.tsx), [ItemsPage](../../../components/catalog/ItemsPage.tsx), [GroupsPage](../../../components/catalog/GroupsPage.tsx), [UnitsPage](../../../components/catalog/UnitsPage.tsx) | MVP — UI Spec v1.2 §3.16–3.17, API mode only (mock mode says the catalogue needs the server) ([record](weinvoice-ledger-catalog-v1-2-2026-12-02.md)) |
 | Checks | `/checks/invoices`, `/checks/supplier-risk` | [InvoiceCheckPage](../../../components/checks/InvoiceCheckPage.tsx), [SupplierRiskPage](../../../components/checks/SupplierRiskPage.tsx) | MVP |
 | Tools | `/tools/xml-viewer`, `/tools/providers`, `/tools/taxpayer-lookup` | [tools/](../../../components/tools/) | MVP |
 | Settings | `/settings/general`, `/settings/tags`, `/settings/users` | [settings/](../../../components/settings/) | MVP |

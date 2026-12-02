@@ -1,7 +1,7 @@
 "use client";
 
-import ComingSoon from "@/components/soon/ComingSoon";
+import UnitsPage from "@/components/catalog/UnitsPage";
 
 export default function Page() {
-    return <ComingSoon />;
+    return <UnitsPage />;
 }

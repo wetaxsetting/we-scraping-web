@@ -95,7 +95,7 @@ export async function wiUpload<T>(path: string, form: FormData): Promise<T> {
  * Binary download (`Content-Disposition` filename). A JSON error envelope sent with a blob
  * response type is decoded and rethrown as WeInvoiceApiError.
  */
-export async function wiDownload(method: "get" | "post", path: string, opts: { params?: object; body?: unknown; fallbackName: string }): Promise<{ blob: Blob; fileName: string }> {
+export async function wiDownload(method: "get" | "post", path: string, opts: { params?: object; body?: unknown; fallbackName: string }): Promise<{ blob: Blob; fileName: string; headers: Record<string, string> }> {
     try {
         const res = await api.request<Blob>({
             method,
@@ -110,7 +110,9 @@ export async function wiDownload(method: "get" | "post", path: string, opts: { p
         const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
         const plain = cd.match(/filename="?([^";]+)"?/i);
         const fileName = star ? decodeURIComponent(star[1]) : plain ? plain[1] : opts.fallbackName;
-        return { blob, fileName };
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries((res.headers ?? {}) as Record<string, unknown>)) if (v != null) headers[k.toLowerCase()] = String(v);
+        return { blob, fileName, headers };
     } catch (err) {
         if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
             try {
