@@ -11,12 +11,16 @@ vi.mock("@/lib/utils", async (io) => ({ ...(await io<typeof import("@/lib/utils"
 
 import {
     _resetLedgerCache,
+    applyImport,
     blankItem,
     downloadItems,
     getItems,
     getUnits,
+    itemHistory,
     loadCatalog,
     loadChart,
+    parseAccountImport,
+    parseImport,
     saveItem,
     saveUnit,
     unitName,
@@ -109,5 +113,102 @@ describe("ledger catalogue (API)", () => {
         h.source.DATA_SOURCE = "mock";
         await expect(loadCatalog(MST)).rejects.toMatchObject({ code: "WBE3000" });
         expect(h.request).not.toHaveBeenCalled();
+    });
+});
+
+// Catalog fixes F1/F3/F4/F2/F7 — audit weinvoice-v1-2-full-recheck-against-prototype-audit-2026-12-02 §3
+const ACC = ["152", "153", "155", "156", "5111", "5112", "5113", "5118", "5211", "5212", "5213", "6321", "6322", "6427"];
+const CHART2 = { ...CHART, accounts: ACC.map((no) => ({ no, name: no, nature: "D", active: true, track: "", track_bank: false, fx: false, parent: null })) };
+const CATALOG2 = {
+    groups: ["HH", "DV", "CCDC"].map((code) => ({ code, name: code, prefix: code, active: true, std: true, items: 0 })),
+    units: [{ id: "7", name: "Cái", desc: "", aliases: "Chiếc", active: true, items: 1 }],
+    items: [{
+        id: "21", code: "CC00001", name: "Kìm", type: "tool", group: "CCDC", unit_id: "7", vat_rate: "5", tax_rdc: "no",
+        inv_acc: "153", exp_acc: "6321", rev_acc: "5118", disc_acc: "5211", allow_acc: "5213", rtn_acc: "5212",
+        acc_edited: [], buy_desc: "Mua kìm", sell_desc: "Bán kìm", desc: "Kìm điện", sct_group: "", convs: [],
+        active: false, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+    }],
+};
+async function loadBoth() {
+    routes({ [`GET /companies/${MST}/catalog`]: ok(CATALOG2), [`GET /companies/${MST}/ledger/accounts`]: ok(CHART2) });
+    await loadCatalog(MST);
+    await loadChart(MST);
+}
+
+describe("item Excel import — update keeps what the file does not say (F3)", () => {
+    it("absent columns keep type, group, unit, VAT rate, tax reduction, descriptions and status", async () => {
+        await loadBoth();
+        const [r] = parseImport(MST, [{ "Mã (*)": "CC00001", "Tên (*)": "Kìm cách điện" }], "update");
+        expect(r.status).toBe("update");
+        expect(r.item).toMatchObject({
+            name: "Kìm cách điện", type: "tool", group: "CCDC", unitId: "7", vatRate: "5", taxRdc: "no",
+            buyDesc: "Mua kìm", sellDesc: "Bán kìm", desc: "Kìm điện", active: false, invAcc: "153",
+        });
+    });
+
+    it("empty cells keep the stored value too", async () => {
+        await loadBoth();
+        const row = { "Mã (*)": "CC00001", "Tên (*)": "", "Tính chất": "", "Nhóm VTHH": "", "Đơn vị tính chính": "", "Thuế suất GTGT (%)": "", "Giảm thuế theo quy định": "", "Diễn giải khi mua": "", "Trạng thái": "" };
+        const [r] = parseImport(MST, [row], "update");
+        expect(r.item).toMatchObject({ name: "Kìm", type: "tool", group: "CCDC", vatRate: "5", taxRdc: "no", buyDesc: "Mua kìm", active: false });
+    });
+
+    it("a new row still takes the defaults of its type", async () => {
+        await loadBoth();
+        const [r] = parseImport(MST, [{ "Mã (*)": "HH00009", "Tên (*)": "Bút" }], "update");
+        expect(r.item).toMatchObject({ type: "goods", group: "HH", vatRate: "", invAcc: "156" });
+    });
+
+    it("maps MISA's Tính chất names (F7)", async () => {
+        await loadBoth();
+        const out = parseImport(MST, [
+            { "Mã (*)": "HH00010", "Tên (*)": "Giấy", "Tính chất": "Vật tư hàng hoá" },
+            { "Mã (*)": "DV00010", "Tên (*)": "Phí", "Tính chất": "Chỉ là diễn giải" },
+        ], "update");
+        expect(out.map((x) => [x.status, x.item?.type])).toEqual([["new", "goods"], ["new", "service"]]);
+    });
+});
+
+describe("item Excel import — server-refused rows (F4)", () => {
+    it("returns the rows the server rejected with their reason keys", async () => {
+        await loadBoth();
+        const res = parseImport(MST, [{ "Mã (*)": "HH00011", "Tên (*)": "A" }, { "Mã (*)": "HH00012", "Tên (*)": "B" }], "update");
+        routes({
+            [`POST /companies/${MST}/catalog/items/batch`]: ok({ saved: 1, rows: [{ index: 0, id: "31", code: "HH00011", errors: [] }, { index: 1, id: null, code: "HH00012", errors: [{ field: "code", key: "cat.err.code_dup" }, { field: "name", key: "cat.err.code_dup" }] }] }),
+            [`GET /companies/${MST}/catalog`]: ok(CATALOG2),
+            [`GET /companies/${MST}/ledger/accounts`]: ok(CHART2),
+        });
+        const r = await applyImport(MST, res);
+        expect(r.saved).toBe(1);
+        expect(r.failed).toEqual([{ row: 3, code: "HH00012", name: "B", status: "error", msg: "cat.err.code_dup" }]);
+    });
+});
+
+describe("item history (F2)", () => {
+    it("reads the change log of one item", async () => {
+        const log = [{ at: "2026-12-02T09:15:00Z", by: "an", what: "Sửa tên" }];
+        routes({ [`GET /companies/${MST}/catalog/items/21/history`]: ok(log) });
+        expect(await itemHistory(MST, "21")).toEqual(log);
+    });
+});
+
+describe("account Excel import (F1)", () => {
+    it("sends no nature / status when the column is absent, so the server keeps the stored value", () => {
+        const rows = parseAccountImport([["Danh mục tài khoản"], ["Số tài khoản", "Tên tài khoản"], ["3341", "Phải trả CNV"]]);
+        expect(rows).toEqual([{ no: "3341", name: "Phải trả CNV", nature: undefined, nameEn: undefined, nameKo: undefined, desc: undefined, active: undefined, parent: undefined }]);
+    });
+
+    it("reads the Vietnamese nature and status labels; blank or unknown cells stay undefined", () => {
+        const rows = parseAccountImport([
+            ["Số tài khoản", "Tên tài khoản", "Tính chất", "Trạng thái", "Tài khoản tổng hợp"],
+            ["33411", "Lương", "Dư Có", "Ngừng theo dõi", "3341"],
+            ["1121", "Tiền VND", "", "", ""],
+            ["1122", "Ngoại tệ", "Không rõ", "Đang theo dõi", ""],
+        ])!;
+        expect(rows.map((r) => [r.nature, r.active, r.parent])).toEqual([["C", false, "3341"], [undefined, undefined, undefined], [undefined, true, undefined]]);
+    });
+
+    it("returns null without a Số tài khoản header", () => {
+        expect(parseAccountImport([["Mã", "Tên"]])).toBeNull();
     });
 });

@@ -21,6 +21,7 @@ import {
     getChart,
     importAccounts,
     isCustomized,
+    parseAccountImport,
     resetChart,
     saveAccount,
     setActive,
@@ -39,7 +40,6 @@ import { readXlsxQuiet } from "@/lib/xlsxReader";
 type Col = "nature" | "nameEn" | "nameKo" | "fx" | "track" | "desc" | "status";
 const ALL_COLS: Col[] = ["nature", "nameEn", "nameKo", "fx", "track", "desc", "status"];
 const DEFAULT_COLS: Col[] = ["nature", "nameEn", "nameKo", "desc", "status"];
-const NATURE_FROM_VI: Record<string, Nature> = { "dư nợ": "D", "dư có": "C", "lưỡng tính": "B", "không có số dư": "N" };
 const EMPTY: LedgerAccount = { no: "", name: "", nature: "D", active: true, track: "", trackBank: false, fx: false };
 
 /**
@@ -411,18 +411,8 @@ function ImportDialog({ taxId, onClose }: { taxId: string; onClose: () => void }
             const wb = readXlsxQuiet(await f.arrayBuffer());
             const ws = wb.Sheets[wb.SheetNames[0]];
             const aoa = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, { header: 1, defval: null });
-            const hi = aoa.findIndex((r) => r.some((c) => String(c ?? "").trim().toLowerCase() === "số tài khoản"));
-            if (hi < 0) return setErr(t("acc.imp_no_header"));
-            const h = aoa[hi].map((c) => String(c ?? "").trim().toLowerCase());
-            const col = (...names: string[]) => h.findIndex((x) => names.includes(x));
-            const c = { no: col("số tài khoản"), name: col("tên tài khoản"), nature: col("tính chất"), en: col("tên tiếng anh"), ko: col("tên tiếng hàn"), desc: col("diễn giải"), st: col("trạng thái"), parent: col("tài khoản tổng hợp", "tk tổng hợp") };
-            const out: ImportRow[] = [];
-            for (const r of aoa.slice(hi + 1)) {
-                const no = String(r[c.no] ?? "").trim();
-                if (!no) continue;
-                const v = (i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
-                out.push({ no, name: v(c.name), nature: NATURE_FROM_VI[v(c.nature).toLowerCase()], nameEn: v(c.en) || undefined, nameKo: v(c.ko) || undefined, desc: v(c.desc) || undefined, active: c.st >= 0 ? !/ngừng/i.test(v(c.st)) : true, parent: v(c.parent) || undefined });
-            }
+            const out = parseAccountImport(aoa);
+            if (!out) return setErr(t("acc.imp_no_header"));
             if (!out.length) return setErr(t("acc.imp_empty"));
             setRows(out);
         } catch {

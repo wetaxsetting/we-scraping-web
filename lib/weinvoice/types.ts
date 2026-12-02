@@ -61,6 +61,10 @@ export type InvoiceItem = {
     discount?: number;
     /** Line VAT as reconciled by the backend (§3.14); absent → computed for display only. */
     taxAmount?: number | null;
+    /** Line VAT as written in the XML (`TThue`) — the reconciled `taxAmount` may differ by the rounding allocation. */
+    taxXml?: number | null;
+    /** Line discount percent (`TLCKhau`) — shown when the line has no discount amount. */
+    discountRate?: number;
     /** Rate as written in the XML ("8%", "KCT", "KKKNT") — wins over `vatRate` for display. */
     vatLabel?: string;
 };
@@ -147,6 +151,8 @@ export type Invoice = {
     related?: InvoiceRelations;
     /** Original + Σ adjustments (detail only, when adjustments exist). */
     effectiveTotal?: number | null;
+    /** §3.14 VAT check of the detail (backend `vat`): the items popup warns when abnormal or the total does not add up. */
+    vatCheck?: { status: "match" | "round" | "abnormal"; okTotal: boolean };
 };
 
 export type Tag = { id: string; name: string; color: string };

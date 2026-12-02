@@ -202,3 +202,22 @@ describe("rule matching (client preview)", () => {
         expect(ruleInsertAt(list, {})).toBe(4);
     });
 });
+
+describe("VAT reconciliation wire (J4 / J5)", () => {
+    it("maps rates[].tax_pct and totals.ok_sum; absent → null", async () => {
+        const base = voucher().vat;
+        routes({
+            "POST /open": ok(
+                view([
+                    voucher({ vat: { ...base, rates: [{ ...base.rates[0], tax_pct: "5000" }], totals: { ...base.totals, ok_sum: false } } }),
+                    voucher({ inv_id: 102, vno: "PN0002" }),
+                ]),
+            ),
+        });
+        const v = await openJournal(P);
+        expect(v.meta["101"].vat.rates[0].taxPct).toBe(5000);
+        expect(v.meta["101"].vat.totals.okSum).toBe(false);
+        expect(v.meta["102"].vat.rates[0].taxPct).toBeNull();
+        expect(v.meta["102"].vat.totals.okSum).toBeNull();
+    });
+});

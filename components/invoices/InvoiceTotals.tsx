@@ -10,6 +10,8 @@ import { fmtInvoiceAmount, fmtMoney } from "@/lib/weinvoice/format";
  * currency (invoices · Trước thuế · Tiền thuế · Phí / lệ phí · Tổng tiền · Tổng quy đổi (VND)) in that currency; with a
  * foreign currency or several currencies a last row "Tổng quy đổi (VND)" adds the VND amounts. No "VND" after the
  * numbers of the converted column. Totals cover the whole filtered list (server `kpis.by_currency`).
+ * A foreign-currency invoice without an exchange rate is left out of the VND amounts and counted as
+ * "n thiếu tỷ giá" next to its currency (UI Spec v1.2 B12, prototype `missingRate`).
  */
 export function InvoiceTotals({ kpis, count }: { kpis: InvoiceKpis; count: number }) {
     const { t } = useTranslation();
@@ -37,6 +39,11 @@ export function InvoiceTotals({ kpis, count }: { kpis: InvoiceKpis; count: numbe
                             <td className="px-3 py-1 whitespace-nowrap">
                                 <span className={cn("rounded px-1.5 py-0.5 text-wb-11 font-bold", g.currency === "VND" ? "bg-white text-wb-ntrl-7 ring-1 ring-wb-border-sidebar" : "bg-wb-warn-bg text-wb-warn-text")}>{g.currency}</span>
                                 <span className="ml-2 text-wb-12 text-wb-ntrl-6">{t("inv.fx_count", { n: g.count })}</span>
+                                {g.missingRate > 0 && (
+                                    <span className="ml-2 text-wb-12 font-semibold text-wb-status-rejected-text" data-testid="inv-total-fx-missing">
+                                        {t("inv.fx_missing_n", { n: g.missingRate })}
+                                    </span>
+                                )}
                             </td>
                             <td className={cell}>{fmtInvoiceAmount(g.preTax, g.currency)}</td>
                             <td className={cell}>{fmtInvoiceAmount(g.tax, g.currency)}</td>

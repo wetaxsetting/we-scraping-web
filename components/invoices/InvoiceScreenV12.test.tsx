@@ -54,7 +54,7 @@ describe("B9 totals bar — one row per currency", () => {
     });
 
     it("VND only: one row, converted total highlighted, no extra VND row, fee '—' when none", () => {
-        inLocale(<InvoiceTotals count={2} kpis={kpis([{ currency: "VND", count: 2, preTax: 300_000, tax: 24_000, fee: 0, total: 324_000, totalVnd: 324_000 }])} />);
+        inLocale(<InvoiceTotals count={2} kpis={kpis([{ currency: "VND", count: 2, preTax: 300_000, tax: 24_000, fee: 0, total: 324_000, totalVnd: 324_000, missingRate: 0 }])} />);
         const rows = screen.getAllByTestId("inv-total-cur");
         expect(rows).toHaveLength(1);
         expect(rows[0]).toHaveTextContent("VND");
@@ -70,8 +70,8 @@ describe("B9 totals bar — one row per currency", () => {
             <InvoiceTotals
                 count={3}
                 kpis={kpis([
-                    { currency: "VND", count: 2, preTax: 300_000, tax: 24_000, fee: 10_000, total: 334_000, totalVnd: 334_000 },
-                    { currency: "USD", count: 1, preTax: 100, tax: 8, fee: 2, total: 110, totalVnd: 2_750_000 },
+                    { currency: "VND", count: 2, preTax: 300_000, tax: 24_000, fee: 10_000, total: 334_000, totalVnd: 334_000, missingRate: 0 },
+                    { currency: "USD", count: 1, preTax: 100, tax: 8, fee: 2, total: 110, totalVnd: 2_750_000, missingRate: 0 },
                 ])}
             />,
         );
@@ -129,7 +129,7 @@ describe("B8 Chi tiết hàng hoá", () => {
         expect(screen.queryByTestId("items-sub-fees")).toBeNull();
     });
 
-    it("list cell: first names, hover lists them as i/n, click opens the popup", async () => {
+    it("list cell: first names, hover lists every line with its kind as i/n, click opens the popup", async () => {
         vi.useFakeTimers();
         try {
             const inv = { ...base, itemNames: ["Bút bi", "Giấy A4", "Mực in"], itemCount: 5 } as Invoice;
@@ -144,10 +144,15 @@ describe("B8 Chi tiết hàng hoá", () => {
             act(() => {
                 vi.advanceTimersByTime(300);
             });
+            // prototype tooltip: every line of the invoice (notes included) with its line kind, numbered i/n
             const tip = screen.getByTestId("items-tip");
-            expect(tip).toHaveTextContent("1/5");
-            expect(tip).toHaveTextContent("3/5");
-            expect(tip).toHaveTextContent("Mực in");
+            const lines = screen.getAllByTestId("items-tip-line");
+            expect(lines).toHaveLength(3);
+            expect(lines[0]).toHaveTextContent("Hàng hoá, dịch vụ");
+            expect(lines[0]).toHaveTextContent("1/3");
+            expect(lines[2]).toHaveTextContent("Ghi chú");
+            expect(lines[2]).toHaveTextContent("3/3");
+            expect(tip).toHaveTextContent("Hàng tặng kèm");
             fireEvent.click(cell);
             expect(screen.getByText("Chi tiết hàng hoá")).toBeInTheDocument();
             expect(screen.getByTestId("items-modal")).toHaveTextContent("Phí giao hàng");

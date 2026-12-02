@@ -15,24 +15,44 @@ import { useStore } from "@/lib/api/weinvoice/store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { fmtInvoiceAmount, fmtMoney, fmtPrice, fmtQty, fmtRate, invoiceCurrency, vatRateText } from "@/lib/weinvoice/format";
-import { fullSymbol, type Invoice } from "@/lib/weinvoice/types";
+import { fullSymbol, type Invoice, type InvoiceItem } from "@/lib/weinvoice/types";
 
 /**
- * "Hàng hoá / dịch vụ" cell of the invoice list (UI Spec v1.2 B7): a few item names (2 lines); hover → the lines
- * "1/n, 2/n …"; click → popup "Chi tiết hàng hoá" (B8). api rows carry the first 3 names + the line count; the
- * popup loads the detail for the full lines and fees.
+ * "Hàng hoá / dịch vụ" cell of the invoice list (UI Spec v1.2 B7): a few item names (2 lines); hover → every line
+ * "Loại dòng · 1/n, 2/n …" (prototype tooltip); click → popup "Chi tiết hàng hoá" (B8). api rows carry only the first
+ * 3 names + the line count, so the first hover loads the invoice detail once (lazy — the list query stays light) and the
+ * tooltip shows the preview names until it arrives.
  */
 export function ItemsCell({ inv }: { inv: Invoice }) {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+    const [loaded, setLoaded] = useState<InvoiceItem[] | null>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    useEffect(() => () => {
-        if (timer.current) clearTimeout(timer.current);
+    const asked = useRef(false);
+    const live = useRef(true);
+    useEffect(() => {
+        live.current = true;
+        return () => {
+            live.current = false;
+            if (timer.current) clearTimeout(timer.current);
+        };
     }, []);
     const { names, count } = itemNamesOf(inv);
     if (!count) return <span className="text-wb-12 text-wb-ntrl-5">{t("it.none")}</span>;
+    // Every line of the invoice: in the row (mock / detail already loaded) or fetched on the first hover (api).
+    const lines = inv.items.length ? inv.items : loaded ?? [];
+    const loadLines = () => {
+        if (DATA_SOURCE !== "api" || inv.items.length || asked.current) return;
+        asked.current = true;
+        loadInvoiceDetail(inv.id)
+            .then((d) => live.current && setLoaded(d?.items ?? []))
+            .catch(() => {
+                asked.current = false; // the preview names stay; a later hover retries
+            });
+    };
     const show = (e: React.MouseEvent) => {
+        loadLines();
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => setTip({ x: Math.max(8, Math.min(r.left, window.innerWidth - 340)), y: r.bottom + 4 > window.innerHeight - 300 ? Math.max(8, r.top - 304) : r.bottom + 4 }), 250);
@@ -70,15 +90,27 @@ export function ItemsCell({ inv }: { inv: Invoice }) {
                         data-testid="items-tip"
                         className="custom-scrollbar z-50 max-h-[300px] w-[330px] overflow-auto rounded-lg bg-white py-1 shadow-wb-popup ring-1 ring-black/5"
                     >
-                        {names.map((name, i) => (
-                            <div key={i} className="border-b border-wb-border-sidebar px-3 py-2 last:border-0">
-                                <div className="flex justify-end text-wb-11 font-semibold text-wb-ntrl-6">
-                                    {i + 1}/{count}
-                                </div>
-                                <p className="text-wb-13 text-wb-ink">{name}</p>
-                            </div>
-                        ))}
-                        {count > names.length && <p className="px-3 py-2 text-wb-12 text-wb-ntrl-6">{t("it.more_click", { n: count - names.length })}</p>}
+                        {lines.length > 0
+                            ? lines.map((it, i) => (
+                                  <div key={i} className="border-b border-wb-border-sidebar px-3 py-2 last:border-0" data-testid="items-tip-line">
+                                      <div className="flex justify-between text-wb-11 font-semibold text-wb-ntrl-6">
+                                          <span>{t(`it.kind.${it.kind ?? "goods"}`)}</span>
+                                          <span>
+                                              {i + 1}/{lines.length}
+                                          </span>
+                                      </div>
+                                      <p className="text-wb-13 text-wb-ink">{it.name}</p>
+                                  </div>
+                              ))
+                            : names.map((name, i) => (
+                                  <div key={i} className="border-b border-wb-border-sidebar px-3 py-2 last:border-0">
+                                      <div className="flex justify-end text-wb-11 font-semibold text-wb-ntrl-6">
+                                          {i + 1}/{count}
+                                      </div>
+                                      <p className="text-wb-13 text-wb-ink">{name}</p>
+                                  </div>
+                              ))}
+                        {!lines.length && count > names.length && <p className="px-3 py-2 text-wb-12 text-wb-ntrl-6">{t("it.more_click", { n: count - names.length })}</p>}
                     </div>,
                     document.body,
                 )}
@@ -153,8 +185,12 @@ export function ItemsTable({ inv, loading }: { inv: Invoice; loading?: boolean }
     const hasCode = inv.items.some((i) => i.code);
     const lead = hasCode ? 5 : 4; // STT · Loại dòng · (Mã hàng) · Tên · ĐVT
     const tol = fc ? 0.01 : 1;
-    // §3.14 "Lệch tổng thanh toán": pre-tax + tax + fee ≠ total, or the lines (+ fees) do not add up to the total
-    const diff = Math.abs(inv.preTax + inv.tax + feeSum - inv.total) > tol || (rows.length > 0 && Math.abs(sum.a + sum.x + feeSum - inv.total) > tol);
+    // §3.14 warning — with the backend's reconciliation (api detail): the VAT is abnormal or the total payment does not
+    // equal goods + VAT + fees (prototype `chk.status === "abnormal" || !chk.totals.okTotal`); without it (mock): the
+    // header or the lines (+ fees) do not add up to the total.
+    const diff = inv.vatCheck
+        ? inv.vatCheck.status === "abnormal" || !inv.vatCheck.okTotal
+        : Math.abs(inv.preTax + inv.tax + feeSum - inv.total) > tol || (rows.length > 0 && Math.abs(sum.a + sum.x + feeSum - inv.total) > tol);
     const p = partnerOf(inv);
     const th = "px-2 py-2 text-left font-semibold whitespace-nowrap";
     const td = "px-2 py-1.5 align-top";
@@ -202,7 +238,7 @@ export function ItemsTable({ inv, loading }: { inv: Invoice; loading?: boolean }
                                 <td className={td}>{it.unit}</td>
                                 <td className={num}>{note ? "" : fmtQty(it.qty)}</td>
                                 <td className={num}>{note ? "" : fmtPrice(it.price, ccy)}</td>
-                                <td className={num}>{note ? "" : it.discount ? m(it.discount) : "0"}</td>
+                                <td className={num}>{note ? "" : it.discount ? m(it.discount) : it.discountRate ? `${it.discountRate}%` : "0"}</td>
                                 <td className={cn(td, "text-right")}>{note ? "" : it.vatLabel || vatRateText(it.vatRate)}</td>
                                 <td className={num}>{note ? "" : m(amt)}</td>
                                 <td className={num}>{note ? "" : m(tax)}</td>

@@ -286,6 +286,39 @@ export async function setActive(taxId: string, no: string, active: boolean): Pro
     await loadChart(taxId);
 }
 
+const NATURE_FROM_VI: Record<string, Nature> = { "dư nợ": "D", "dư có": "C", "lưỡng tính": "B", "không có số dư": "N" };
+
+/**
+ * Rows of the chart-of-accounts Excel (WeInvoice template or AMIS export, by column NAME); `aoa` = the first sheet
+ * as arrays. `null` = no "Số tài khoản" header row. A column that is absent — or a blank / unrecognised cell — is
+ * sent as `undefined`, so "Cập nhật" keeps the stored value (server: stored nature, or the parent's for a new
+ * account) instead of resetting it (§3.16).
+ */
+export function parseAccountImport(aoa: unknown[][]): ImportRow[] | null {
+    const hi = aoa.findIndex((r) => r.some((c) => String(c ?? "").trim().toLowerCase() === "số tài khoản"));
+    if (hi < 0) return null;
+    const h = aoa[hi].map((c) => String(c ?? "").trim().toLowerCase());
+    const col = (...names: string[]) => h.findIndex((x) => names.includes(x));
+    const c = { no: col("số tài khoản"), name: col("tên tài khoản"), nature: col("tính chất"), en: col("tên tiếng anh"), ko: col("tên tiếng hàn"), desc: col("diễn giải"), st: col("trạng thái"), parent: col("tài khoản tổng hợp", "tk tổng hợp") };
+    const out: ImportRow[] = [];
+    for (const r of aoa.slice(hi + 1)) {
+        const no = String(r[c.no] ?? "").trim();
+        if (!no) continue;
+        const v = (i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
+        out.push({
+            no,
+            name: v(c.name),
+            nature: NATURE_FROM_VI[v(c.nature).toLowerCase()],
+            nameEn: v(c.en) || undefined,
+            nameKo: v(c.ko) || undefined,
+            desc: v(c.desc) || undefined,
+            active: v(c.st) ? !/ngừng/i.test(v(c.st)) : undefined,
+            parent: v(c.parent) || undefined,
+        });
+    }
+    return out;
+}
+
 export async function importAccounts(taxId: string, rows: ImportRow[], mode: "add" | "update"): Promise<AccountImportSummary> {
     requireApi();
     const r = await wiPost<AccountImportSummary>(`${base(taxId)}/ledger/accounts/import`, { rows, mode });
@@ -519,8 +552,14 @@ export async function itemHistory(taxId: string, id: string): Promise<{ at: stri
 
 /* ================================================================== Excel import */
 
+/**
+ * Tính chất text (folded) → type. MISA's own names map too: "Vật tư hàng hoá" → goods; "Chỉ là diễn giải"
+ * (a description-only line, no stock) has no own type among the 5 of §3.17 → service, the only type without an
+ * inventory account.
+ */
 const TYPE_FROM: Record<string, ItemType> = {
     "hang hoa": "goods", "dich vu": "service", "nguyen vat lieu": "material", "vat tu": "material", "thanh pham": "product", "cong cu dung cu": "tool", "cong cu, dung cu": "tool",
+    "vat tu hang hoa": "goods", "chi la dien giai": "service",
     goods: "goods", service: "service", material: "material", product: "product", tool: "tool",
 };
 const cellStr = (v: unknown): string => (v === null || v === undefined ? "" : String(v).trim());
@@ -549,7 +588,12 @@ const fieldOf = (header: string): string | undefined => {
     return HEAD_FIELD.find(([re]) => re.test(k))?.[1];
 };
 
-/** Reads the catalogue Excel (WeInvoice template or MISA export — by column NAME) into a per-row preview. */
+/**
+ * Reads the catalogue Excel (WeInvoice template or MISA export — by column NAME) into a per-row preview.
+ * "Cập nhật" (`onDup = "update"`) only overwrites what the file says: a column that is absent, or a cell left empty,
+ * keeps the stored value (type, group, unit, VAT rate, tax reduction, descriptions, status) — the same
+ * "ô để trống = giữ nguyên" rule as bulk edit (§3.17). A new item takes the defaults.
+ */
 export function parseImport(taxId: string, rows: Record<string, unknown>[], onDup: "skip" | "update"): ImportResult[] {
     const groups = getGroups(taxId);
     const existing = getItems(taxId);
@@ -564,19 +608,19 @@ export function parseImport(taxId: string, rows: Record<string, unknown>[], onDu
         }
         const row = idx + 2;
         if (!r.code && !r.name) return;
-        const type = TYPE_FROM[foldKey(r.type ?? "")] ?? (r.type ? undefined : "goods");
+        const dup = r.code ? work.find((x) => x.code.toLowerCase() === r.code.toLowerCase()) : undefined;
+        if (dup && onDup === "skip") {
+            out.push({ row, code: r.code, name: r.name || dup.name, status: "skip" });
+            return;
+        }
+        const type = r.type ? TYPE_FROM[foldKey(r.type)] : (dup?.type ?? "goods");
         const notes: string[] = [];
         if (!type) {
             out.push({ row, code: r.code ?? "", name: r.name ?? "", status: "error", msg: "cat.err.type_invalid" });
             return;
         }
-        const g = r.group ? groups.find((x) => x.code.toLowerCase() === r.group.toLowerCase() || foldKey(x.name) === foldKey(r.group)) : groups.find((x) => x.code === TYPE_GROUP[type]);
+        const g = r.group ? groups.find((x) => x.code.toLowerCase() === r.group.toLowerCase() || foldKey(x.name) === foldKey(r.group)) : dup ? undefined : groups.find((x) => x.code === TYPE_GROUP[type]);
         const group = g?.code ?? "";
-        const dup = r.code ? work.find((x) => x.code.toLowerCase() === r.code.toLowerCase()) : undefined;
-        if (dup && onDup === "skip") {
-            out.push({ row, code: r.code, name: r.name ?? dup.name, status: "skip" });
-            return;
-        }
         let unitId = dup?.unitId ?? "";
         if (r.unit) {
             const u = findUnit(taxId, r.unit);
@@ -584,23 +628,24 @@ export function parseImport(taxId: string, rows: Record<string, unknown>[], onDu
             else notes.push(`ĐVT "${r.unit}" chưa có trong danh mục`);
         }
         const vat = (r.vatRate ?? "").replace("%", "").trim().toUpperCase();
-        const vatRate = (VAT_RATES as readonly string[]).includes(vat) ? (vat as VatRateCd) : "";
-        if (vat && !vatRate) notes.push(`Thuế suất "${r.vatRate}" không nhận được`);
+        const vatRate = vat && (VAT_RATES as readonly string[]).includes(vat) ? (vat as VatRateCd) : (dup?.vatRate ?? "");
+        if (vat && !(VAT_RATES as readonly string[]).includes(vat)) notes.push(`Thuế suất "${r.vatRate}" không nhận được`);
         const rdcKey = foldKey(r.taxRdc ?? "");
         const taxRdc: TaxRdc = rdcKey === "co" || rdcKey === "yes" ? "yes" : rdcKey === "khong" || rdcKey === "no" ? "no" : dup?.taxRdc ?? "unknown";
-        const baseItem = dup ? { ...dup } : blankItem(taxId, type);
+        // an existing item that changes type: accounts follow the new type, except the ones set by hand (§3.17)
+        const baseItem = dup ? changeType({ ...dup }, type) : blankItem(taxId, type);
         const it: Item = {
             ...baseItem,
             type,
-            name: r.name ?? baseItem.name,
+            name: r.name || baseItem.name,
             group: group || baseItem.group,
             code: r.code || nextCode(taxId, group || baseItem.group, takenCodes),
             unitId,
             vatRate,
             taxRdc,
-            buyDesc: r.buyDesc ?? baseItem.buyDesc,
-            sellDesc: r.sellDesc ?? baseItem.sellDesc,
-            desc: r.desc ?? baseItem.desc,
+            buyDesc: r.buyDesc || baseItem.buyDesc,
+            sellDesc: r.sellDesc || baseItem.sellDesc,
+            desc: r.desc || baseItem.desc,
             active: r.status ? !foldKey(r.status).startsWith("ngung") : baseItem.active,
             accEdited: { ...baseItem.accEdited },
         };
@@ -625,15 +670,33 @@ export function parseImport(taxId: string, rows: Record<string, unknown>[], onDu
     return out;
 }
 
-/** Saves the "new" / "update" rows; returns the number saved. */
-export async function applyImport(taxId: string, res: ImportResult[]): Promise<number> {
+export type ImportApplied = {
+    saved: number;
+    /** Rows the server refused (the preview row turned into `status: "error"`, `msg` = the server's error keys). */
+    failed: ImportResult[];
+};
+type BatchWire = { saved: number; rows?: { index: number; id?: string | null; code?: string; errors?: ItemErr[] }[] };
+
+/**
+ * Saves the "new" / "update" rows. The server re-validates every row against the catalogue as it stands after the
+ * previous ones; the rows it refuses come back in `failed` (row number / code / name of the preview, reason keys)
+ * so the screen can show them instead of dropping them.
+ */
+export async function applyImport(taxId: string, res: ImportResult[]): Promise<ImportApplied> {
     requireApi();
-    const items = res.filter((r) => (r.status === "new" || r.status === "update") && r.item).map((r) => toWireItem(r.item!));
-    if (!items.length) return 0;
-    const r = await wiPost<{ saved: number }>(`${base(taxId)}/catalog/items/batch`, { items });
+    const sent = res.filter((r) => (r.status === "new" || r.status === "update") && r.item);
+    if (!sent.length) return { saved: 0, failed: [] };
+    const r = await wiPost<BatchWire>(`${base(taxId)}/catalog/items/batch`, { items: sent.map((x) => toWireItem(x.item!)) });
+    const failed: ImportResult[] = [];
+    for (const row of r.rows ?? []) {
+        if (!row.errors?.length) continue;
+        const src = sent[row.index];
+        if (!src) continue;
+        failed.push({ row: src.row, code: src.code, name: src.name, status: "error", msg: [...new Set(row.errors.map((e) => e.key))].join(" · ") });
+    }
     await loadCatalog(taxId);
     await loadChart(taxId);
-    return r.saved;
+    return { saved: r.saved, failed };
 }
 
 /* ================================================================== Excel downloads (server-built) */

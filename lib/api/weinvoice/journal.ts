@@ -113,7 +113,8 @@ export type JournalEntry = {
 export type ItemLine = { seq: number; name: string; code?: string; kind: ItemKind; unit?: string; qty: number; price: number; amount: number; rate?: string; entryId?: string };
 
 export type VatLine = { seq: number; rate: string; base: number; calc: number; alloc: number; xml: number | null; qtyWarn: boolean; adj: number };
-export type VatRate = { rate: string; lines: number; baseLines: number; baseXml: number | null; taxCalc: number; taxXml: number | null; status: VatStatus; used: number; fromLines: boolean };
+/** `taxPct`: XML base of the rate × the rate (null for KCT / KKKNT / no per-rate base) — ⚠ when ≠ `taxXml` (J5). */
+export type VatRate = { rate: string; lines: number; baseLines: number; baseXml: number | null; taxCalc: number; taxXml: number | null; status: VatStatus; used: number; fromLines: boolean; taxPct: number | null };
 export type VatCheck = {
     status: VatStatus;
     src: VatSrc;
@@ -121,7 +122,8 @@ export type VatCheck = {
     basis: "ltsuat" | "total" | "none";
     lines: VatLine[];
     rates: VatRate[];
-    totals: { baseXml: number; taxXml: number; totalXml: number; baseLines: number; taxUsed: number; fees: number; okBase: boolean; okTax: boolean; okTotal: boolean };
+    /** `okSum`: Σ LTSuat = invoice totals (J4 row "LTSuat"); null when the XML has no per-rate totals. */
+    totals: { baseXml: number; taxXml: number; totalXml: number; baseLines: number; taxUsed: number; fees: number; okBase: boolean; okTax: boolean; okTotal: boolean; okSum: boolean | null };
 };
 
 export type VoucherMeta = {
@@ -179,7 +181,7 @@ type WireEntry = {
 type WireVat = {
     status: VatStatus; src: VatSrc; unit: Num; basis: VatCheck["basis"];
     lines: { seq: number; rate: string; base: Num; exact: Num; calc: Num; alloc: Num; xml: Num; qtyWarn: boolean }[];
-    rates: { rate: string; lines: number; baseLines: Num; baseXml: Num; taxCalc: Num; taxXml: Num; status: VatStatus; used: Num; fromLines: boolean }[];
+    rates: { rate: string; lines: number; baseLines: Num; baseXml: Num; taxCalc: Num; taxXml: Num; status: VatStatus; used: Num; fromLines: boolean; taxPct?: Num }[];
     totals: Record<keyof VatCheck["totals"], Num | boolean>;
 };
 type WireVoucher = {
@@ -221,10 +223,11 @@ function toVat(w: WireVat): VatCheck {
     return {
         status: w.status, src: w.src ?? "xml", unit, basis: w.basis,
         lines: (w.lines ?? []).map((l) => ({ seq: l.seq, rate: l.rate, base: num(l.base), calc: num(l.calc), alloc: num(l.alloc), xml: numOrNull(l.xml), qtyWarn: !!l.qtyWarn, adj: Math.round((num(l.alloc) - num(l.calc)) / unit) * unit })),
-        rates: (w.rates ?? []).map((r) => ({ rate: r.rate, lines: r.lines, baseLines: num(r.baseLines), baseXml: numOrNull(r.baseXml), taxCalc: num(r.taxCalc), taxXml: numOrNull(r.taxXml), status: r.status, used: num(r.used), fromLines: !!r.fromLines })),
+        rates: (w.rates ?? []).map((r) => ({ rate: r.rate, lines: r.lines, baseLines: num(r.baseLines), baseXml: numOrNull(r.baseXml), taxCalc: num(r.taxCalc), taxXml: numOrNull(r.taxXml), status: r.status, used: num(r.used), fromLines: !!r.fromLines, taxPct: numOrNull(r.taxPct) })),
         totals: {
             baseXml: num(w.totals?.baseXml as Num), taxXml: num(w.totals?.taxXml as Num), totalXml: num(w.totals?.totalXml as Num), baseLines: num(w.totals?.baseLines as Num),
             taxUsed: num(w.totals?.taxUsed as Num), fees: num(w.totals?.fees as Num), okBase: !!w.totals?.okBase, okTax: !!w.totals?.okTax, okTotal: !!w.totals?.okTotal,
+            okSum: w.totals?.okSum == null ? null : !!w.totals.okSum,
         },
     };
 }

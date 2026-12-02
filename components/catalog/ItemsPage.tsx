@@ -1,7 +1,7 @@
 "use client";
 
 import { Boxes, ChevronDown, Copy, Download, FileUp, Hammer, Layers, Package, PackageCheck, Plus, Trash2, Wrench } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 
 import { Field, guarded, LedgerGate, MenuItem, RowMenu, StatusText, inputCls } from "@/components/catalog/shared";
@@ -18,8 +18,8 @@ import { AccountPicker } from "@/components/tax/AccountPicker";
 import { Button } from "@/components/ui/button";
 import {
     ACC_KEYS, ITEM_TYPES, TYPE_DEFAULTS, TYPE_GROUP, VAT_RATES,
-    applyImport, blankItem, bulkUpdate, changeType, downloadItems, foldKey, getChart, getGroups, getItems, getUnits, hasChildren, nextCode, parseImport, postable, removeItems, sameName, saveItem, saveUnit, setItemsActive, useLedger, validateItem,
-    type AccKey, type BulkPatch, type ImportResult, type Item, type ItemErr, type ItemType, type UnitConv, type VatRateCd,
+    applyImport, blankItem, bulkUpdate, changeType, downloadItems, foldKey, getChart, getGroups, getItems, getUnits, hasChildren, itemHistory, nextCode, parseImport, postable, removeItems, sameName, saveItem, saveUnit, setItemsActive, useLedger, validateItem,
+    type AccKey, type BulkPatch, type ImportApplied, type ImportResult, type Item, type ItemErr, type ItemType, type UnitConv, type VatRateCd,
 } from "@/lib/api/weinvoice/ledger";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { useTranslation } from "@/lib/i18n";
@@ -231,6 +231,16 @@ function ItemForm({ taxId, init, onClose, onSaved }: { taxId: string; init: Item
     const [typeOpen, setTypeOpen] = useState(false);
     const [codeTouched, setCodeTouched] = useState(!!init.id);
     const isNew = !init.id;
+    /** Change log of a stored item (§3.17 "Lưu lịch sử thay đổi"), newest first — read when the form opens. */
+    const [history, setHistory] = useState<{ at: string; by: string; what: string }[]>([]);
+    useEffect(() => {
+        if (!init.id) return;
+        let live = true;
+        itemHistory(taxId, init.id)
+            .then((h) => { if (live) setHistory(h ?? []); })
+            .catch(() => { /* the footer line is optional — the form works without it */ });
+        return () => { live = false; };
+    }, [taxId, init.id]);
     const set = (p: Partial<Item>) => { setIt((c) => ({ ...c, ...p })); setErrs({}); };
     const dup = sameName(taxId, it);
     const [busy, setBusy] = useState(false);
@@ -271,7 +281,7 @@ function ItemForm({ taxId, init, onClose, onSaved }: { taxId: string; init: Item
     const sec = "rounded-md p-3 ring-1 ring-wb-table-border";
     return (
         <Modal open onClose={onClose} width="min(980px, 96vw)" title={t(isNew ? "cat.item.add_t" : "cat.item.edit_t")}
-            footer={<div className="flex w-full items-center gap-2">{!isNew && it.history?.length ? <span className="text-wb-11 text-wb-ntrl-5" title={it.history.slice(-8).map((h) => `${h.at.slice(0, 16).replace("T", " ")} · ${h.what}`).join("\n")}>{t("cat.item.updated", { d: it.updatedAt.slice(0, 16).replace("T", " ") })}</span> : null}<span className="ml-auto" /><Button size="md" variant="neutral" onClick={onClose}>{t("common.cancel")}</Button><Button size="md" variant="brand" disabled={busy} onClick={() => void save(false)} data-testid="item-save">{t("cat.save")}</Button><Button size="md" variant="primary" disabled={busy} onClick={() => void save(true)} data-testid="item-save-add">{t("cat.save_add")}</Button></div>}>
+            footer={<div className="flex w-full items-center gap-2">{!isNew && history.length ? <span className="text-wb-11 text-wb-ntrl-5" data-testid="item-history" title={history.slice(0, 8).map((h) => [h.at.slice(0, 16).replace("T", " "), h.by, h.what].filter(Boolean).join(" · ")).join("\n")}>{t("cat.item.updated", { d: (it.updatedAt || history[0].at).slice(0, 16).replace("T", " ") })}</span> : null}<span className="ml-auto" /><Button size="md" variant="neutral" onClick={onClose}>{t("common.cancel")}</Button><Button size="md" variant="brand" disabled={busy} onClick={() => void save(false)} data-testid="item-save">{t("cat.save")}</Button><Button size="md" variant="primary" disabled={busy} onClick={() => void save(true)} data-testid="item-save-add">{t("cat.save_add")}</Button></div>}>
             <div className="flex flex-col gap-3" data-testid="item-form">
                 <div className="flex items-center gap-3">
                     <span className="flex size-9 items-center justify-center rounded-full bg-brand text-white [&_svg]:size-4">{TYPE_ICON[it.type]}</span>
@@ -424,8 +434,16 @@ function ImportDialog({ taxId, onClose }: { taxId: string; onClose: () => void }
     const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
     const [name, setName] = useState("");
     const [onDup, setOnDup] = useState<"skip" | "update">("skip");
-    const res: ImportResult[] = useMemo(() => (rows ? parseImport(taxId, rows, onDup) : []), [rows, onDup, taxId]);
+    const preview: ImportResult[] = useMemo(() => (rows ? parseImport(taxId, rows, onDup) : []), [rows, onDup, taxId]);
+    /** Outcome of "Nhập": rows the server refused replace their preview row (status Lỗi + reason). */
+    const [applied, setApplied] = useState<ImportApplied | null>(null);
+    const res: ImportResult[] = useMemo(() => {
+        if (!applied?.failed.length) return preview;
+        const byRow = new Map(applied.failed.map((f) => [f.row, f]));
+        return preview.map((r) => byRow.get(r.row) ?? r);
+    }, [preview, applied]);
     const read = async (f: File) => {
+        setApplied(null);
         const wb = readXlsxQuiet(await f.arrayBuffer());
         const ws = wb.Sheets[wb.SheetNames[0]];
         // tìm dòng tiêu đề (dòng có ô "Mã" và "Tên")
@@ -440,16 +458,21 @@ function ImportDialog({ taxId, onClose }: { taxId: string; onClose: () => void }
     const go = async () => {
         setBusy(true);
         await guarded(toast, t("cat.load_failed"), async () => {
-            const n = await applyImport(taxId, res);
-            toast(t("cat.import_done", { n }), "success");
-            onClose();
+            const r = await applyImport(taxId, res);
+            if (!r.failed.length) {
+                toast(t("cat.import_done", { n: r.saved }), "success");
+                onClose();
+                return;
+            }
+            setApplied(r);
+            toast(t("cat.import_partial", { n: r.saved, f: r.failed.length }), "error");
         });
         setBusy(false);
     };
     const tpl = () => void guarded(toast, t("cat.load_failed"), () => downloadItems(taxId, [], true));
     return (
         <Modal open onClose={onClose} width="min(900px, 96vw)" title={t("cat.import")}
-            footer={<div className="flex w-full justify-end gap-2"><Button size="md" variant="neutral" onClick={onClose}>{t("common.cancel")}</Button><Button size="md" variant="primary" disabled={(!cnt("new") && !cnt("update")) || busy} onClick={() => void go()} data-testid="import-apply">{t("cat.import_apply", { n: cnt("new") + cnt("update") })}</Button></div>}>
+            footer={<div className="flex w-full justify-end gap-2"><Button size="md" variant="neutral" onClick={onClose}>{t("common.cancel")}</Button><Button size="md" variant="primary" disabled={(!cnt("new") && !cnt("update")) || busy || !!applied} onClick={() => void go()} data-testid="import-apply">{t("cat.import_apply", { n: cnt("new") + cnt("update") })}</Button></div>}>
             <div className="flex flex-col gap-3" data-testid="import-dialog">
                 <p className="text-wb-13 text-wb-ntrl-7">{t("cat.import_hint")}</p>
                 <div className="flex flex-wrap items-center gap-3">
@@ -458,12 +481,16 @@ function ImportDialog({ taxId, onClose }: { taxId: string; onClose: () => void }
                     <Button size="md" variant="subtle" icon={<Download />} onClick={tpl}>{t("cat.template")}</Button>
                     {name && <span className="text-wb-13">{name}</span>}
                     <span className="ml-auto flex items-center gap-2 text-wb-13">{t("cat.import_dup")}
-                        <select className={cn(inputCls(), "w-[150px]")} value={onDup} onChange={(e) => setOnDup(e.target.value as "skip" | "update")}><option value="skip">{t("cat.import_skip")}</option><option value="update">{t("cat.import_update")}</option></select>
+                        <select className={cn(inputCls(), "w-[150px]")} value={onDup} onChange={(e) => { setApplied(null); setOnDup(e.target.value as "skip" | "update"); }}><option value="skip">{t("cat.import_skip")}</option><option value="update">{t("cat.import_update")}</option></select>
                     </span>
                 </div>
                 {rows && (
                     <>
-                        <p className="text-wb-13">{t("cat.import_sum", { a: cnt("new"), b: cnt("update"), c: cnt("skip"), d: cnt("error") })}</p>
+                        {applied ? (
+                            <p className="text-wb-13 font-semibold text-wb-status-rejected-text" data-testid="import-partial">{t("cat.import_partial", { n: applied.saved, f: applied.failed.length })}</p>
+                        ) : (
+                            <p className="text-wb-13">{t("cat.import_sum", { a: cnt("new"), b: cnt("update"), c: cnt("skip"), d: cnt("error") })}</p>
+                        )}
                         <div className="custom-scrollbar max-h-[45vh] overflow-auto rounded-md ring-1 ring-wb-table-border">
                             <table className="w-full text-wb-12" data-testid="import-preview">
                                 <thead className="sticky top-0 bg-wb-bg-sidebar"><tr className="text-left"><th className="px-2 py-1.5">#</th><th className="px-2">{t("cat.item.c.code")}</th><th className="px-2">{t("cat.item.c.name")}</th><th className="px-2">{t("cat.import_result")}</th><th className="px-2">{t("cat.import_note")}</th></tr></thead>

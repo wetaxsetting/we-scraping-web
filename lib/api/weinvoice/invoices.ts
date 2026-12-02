@@ -88,7 +88,8 @@ export type InvoiceKpis = {
  * One currency of the totals bar: `count` = invoices in that currency; amounts in that currency (cancelled /
  * replaced left out, as for the KPIs); `totalVnd` converted with each invoice's exchange rate.
  */
-export type CurrencyTotal = { currency: string; count: number; preTax: number; tax: number; fee: number; total: number; totalVnd: number };
+/** `missingRate`: invoices of a foreign currency with no exchange rate — left out of `totalVnd` (UI Spec v1.2 B12). */
+export type CurrencyTotal = { currency: string; count: number; preTax: number; tax: number; fee: number; total: number; totalVnd: number; missingRate: number };
 
 export type InvoicePage = {
     rows: Invoice[];
@@ -206,13 +207,14 @@ export function filterInvoices(q: Omit<InvoiceQuery, "page" | "size">): Invoice[
 
 /**
  * Amount in VND for KPIs (backend rule: foreign-currency invoices × their exchange rate). API rows carry
- * `total_vnd` / `exchange_rate`; mock invoices are all VND (rate 1).
+ * `total_vnd` / `exchange_rate`; mock invoices are all VND (rate 1). A foreign-currency invoice without a rate counts
+ * 0 — it is left out of the VND totals and shown as "thiếu tỷ giá" (UI Spec v1.2 B12), never converted 1:1.
  */
 function toVnd(i: Invoice, field: "preTax" | "tax" | "total" | "fee"): number {
     const x = i as ApiInvoice;
     if (field === "total" && x.totalVnd != null) return x.totalVnd;
-    const rate = i.currency !== "VND" && x.exchangeRate ? x.exchangeRate : 1;
-    return (i[field] ?? 0) * rate;
+    const rate = exchangeRateOf(i);
+    return rate == null ? 0 : (i[field] ?? 0) * rate;
 }
 
 /**
@@ -242,14 +244,16 @@ export function totalsByCurrency(rows: Invoice[]): CurrencyTotal[] {
     const r2 = (n: number) => Math.round(n * 100) / 100;
     for (const inv of rows) {
         const cur = invoiceCurrency(inv.currency);
-        const t = m.get(cur) ?? { currency: cur, count: 0, preTax: 0, tax: 0, fee: 0, total: 0, totalVnd: 0 };
+        const t = m.get(cur) ?? { currency: cur, count: 0, preTax: 0, tax: 0, fee: 0, total: 0, totalVnd: 0, missingRate: 0 };
         t.count++;
         if (counts(inv)) {
             t.preTax = r2(t.preTax + inv.preTax);
             t.tax = r2(t.tax + inv.tax);
             t.fee = r2(t.fee + (inv.fee ?? 0));
             t.total = r2(t.total + inv.total);
-            t.totalVnd += totalVndOf(inv) ?? 0;
+            const vnd = totalVndOf(inv);
+            if (vnd == null) t.missingRate++;
+            else t.totalVnd += vnd;
         }
         m.set(cur, t);
     }
@@ -391,7 +395,7 @@ type InvoiceKpisWire = {
     purchaseTotal?: number;
     /** UI Spec v1.2: Σ fees (VND) and the totals bar rows. */
     fee?: number;
-    byCurrency?: { currency?: string | null; count?: number; preTax?: number; tax?: number; fee?: number; total?: number; totalVnd?: number }[] | null;
+    byCurrency?: { currency?: string | null; count?: number; preTax?: number; tax?: number; fee?: number; total?: number; totalVnd?: number; missingRate?: number | null }[] | null;
 };
 
 /** Query string of `GET /invoices` / `/invoices/ids` (sent snake_case; lists comma-joined for Spring). */
@@ -474,9 +478,9 @@ export async function listInvoices(q: InvoiceQuery): Promise<InvoiceListResult> 
                 fee: num(k.fee),
                 // an older backend without `by_currency`: its amounts are VND already → one VND row
                 byCurrency: k.byCurrency
-                    ? k.byCurrency.map((c) => ({ currency: invoiceCurrency(c.currency), count: num(c.count), preTax: num(c.preTax), tax: num(c.tax), fee: num(c.fee), total: num(c.total), totalVnd: num(c.totalVnd) }))
+                    ? k.byCurrency.map((c) => ({ currency: invoiceCurrency(c.currency), count: num(c.count), preTax: num(c.preTax), tax: num(c.tax), fee: num(c.fee), total: num(c.total), totalVnd: num(c.totalVnd), missingRate: num(c.missingRate) }))
                     : num(k.count)
-                      ? [{ currency: "VND", count: num(k.count), preTax: num(k.preTax), tax: num(k.tax), fee: num(k.fee), total: num(k.total), totalVnd: num(k.total) }]
+                      ? [{ currency: "VND", count: num(k.count), preTax: num(k.preTax), tax: num(k.tax), fee: num(k.fee), total: num(k.total), totalVnd: num(k.total), missingRate: 0 }]
                       : [],
             },
             allIds: [],
@@ -905,7 +909,12 @@ type InvoiceItemWire = {
     amount: number | null;
     vatRate: number | null;
     vatRateLabel?: string | null;
+    /** §3.14 reconciled line VAT (0 for promotion / note / KCT / KKKNT lines). */
     taxAmount?: number | null;
+    /** Line VAT as written in the XML. */
+    taxXml?: number | null;
+    /** `TLCKhau` — discount percent. */
+    discountRate?: number | null;
 };
 
 /** `InvoiceDetail` — the row fields (party data under `seller` / `buyer`) plus the full record. */
@@ -946,6 +955,8 @@ type InvoiceDetailWire = {
     providerKnown: boolean;
     lookup?: { code?: string | null; companyCode?: string | null; url?: string | null; direct?: boolean; manual?: boolean; needsCode?: boolean } | null;
     items?: InvoiceItemWire[] | null;
+    /** §3.14 reconciliation (`VatReconciler.Result`); null without XML lines. Only status + totals are read here. */
+    vat?: { status?: "match" | "round" | "abnormal" | null; totals?: { okTotal?: boolean | null } | null } | null;
     files?: InvoiceFileWire[] | null;
     tagIds?: string[] | null;
     source: InvoiceSource | null;
@@ -1038,6 +1049,8 @@ function toItem(it: InvoiceItemWire): InvoiceItem {
             code: optStr(it.code),
             discount: optNum(it.discount),
             taxAmount: optNum(it.taxAmount),
+            taxXml: optNum(it.taxXml),
+            discountRate: optNum(it.discountRate),
             vatLabel: optStr(it.vatRateLabel),
         }),
     };
@@ -1218,6 +1231,7 @@ function fromDetail(d: InvoiceDetailWire, prev?: Invoice): ApiInvoice {
             vatRates: d.items ? Array.from(new Set(items.filter((i) => i.kind !== "note").map((i) => i.vatLabel || vatRateText(i.vatRate)))) : prev?.vatRates,
             related: detailRelations(d) ?? (d.related === undefined && d.referencedBy === undefined ? prev?.related : undefined),
             effectiveTotal: optNum(d.effectiveTotal),
+            vatCheck: d.vat?.status ? { status: d.vat.status, okTotal: d.vat.totals?.okTotal !== false } : undefined,
         }),
     };
 }

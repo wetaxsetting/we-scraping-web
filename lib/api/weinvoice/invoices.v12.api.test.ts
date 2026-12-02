@@ -63,8 +63,8 @@ describe("GET /invoices — UI Spec v1.2 row + KPI fields", () => {
 
         expect(res.kpis.fee).toBe(50_000);
         expect(res.kpis.byCurrency).toEqual([
-            { currency: "VND", count: 2, preTax: 100_000, tax: 8_000, fee: 0, total: 108_000, totalVnd: 108_000 },
-            { currency: "USD", count: 1, preTax: 100, tax: 8, fee: 2, total: 110, totalVnd: 2_750_000 },
+            { currency: "VND", count: 2, preTax: 100_000, tax: 8_000, fee: 0, total: 108_000, totalVnd: 108_000, missingRate: 0 },
+            { currency: "USD", count: 1, preTax: 100, tax: 8, fee: 2, total: 110, totalVnd: 2_750_000, missingRate: 0 },
         ]);
 
         const inv = getInvoice("a")!;
@@ -88,7 +88,7 @@ describe("GET /invoices — UI Spec v1.2 row + KPI fields", () => {
         for (const k of ["fee", "trade_discount", "po_number", "due_date", "due_text", "items", "item_count", "vat_rates", "related"]) delete (old as Record<string, unknown>)[k];
         h.request.mockImplementation(async () => ok({ rows: [{ ...old, currency: "VND", exchange_rate: 1 }], total_count: 1, page: 0, size: 20, kpis: { count: 1, pre_tax: 100, tax: 8, total: 110 }, incomplete_periods: [] }));
         const res = await listInvoices({ taxId: MST, direction: "purchase", from: "2026-11-01", to: "2026-11-30", page: 1, size: 20 });
-        expect(res.kpis.byCurrency).toEqual([{ currency: "VND", count: 1, preTax: 100, tax: 8, fee: 0, total: 110, totalVnd: 110 }]);
+        expect(res.kpis.byCurrency).toEqual([{ currency: "VND", count: 1, preTax: 100, tax: 8, fee: 0, total: 110, totalVnd: 110, missingRate: 0 }]);
         const inv = getInvoice("b")!;
         expect("fee" in inv || "poNumber" in inv || "related" in inv).toBe(false);
         expect(feeOf(inv)).toBe(0);

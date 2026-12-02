@@ -1376,7 +1376,8 @@ function InvStateCell({ m }: { m: VoucherMeta }) {
 }
 
 /** Processing status: approval / exported · VAT reconciliation · automatic or to check · hand-edited · actions. */
-function StateCell({ g, rs, full }: { g: Group; rs: RowState; full?: boolean }) {
+/** Exported for component tests (voucher header state cell). */
+export function StateCell({ g, rs, full }: { g: Group; rs: RowState; full?: boolean }) {
     const { t } = useTranslation();
     const m = rs.meta;
     return (
@@ -1393,6 +1394,7 @@ function StateCell({ g, rs, full }: { g: Group; rs: RowState; full?: boolean }) 
             ) : (
                 <span className={cn(PILL, "font-medium text-wb-ntrl-6 ring-1 ring-inset ring-wb-border-sidebar")}>{t("jn.tag_check")}</span>
             )}
+            <span className="rounded bg-white px-1.5 py-0.5 text-wb-11 text-wb-ntrl-6 ring-1 ring-wb-border-sidebar" data-testid="jn-kind">{t(`jn.kind.${g.caseKey}`)}</span>
             {g.edited && <span className={cn(PILL, "bg-wb-warn-bg text-wb-warn-text")}>{t("jn.edited")}</span>}
             {m.status === "exported" && (m.exportedAt || m.exportFmt) && <span className="w-full text-wb-11 leading-4 text-wb-ntrl-6" data-testid="jn-exported-info">{exportedInfo(t, m.exportedAt, m.exportFmt)}</span>}
             {full ? <RowActions {...rs} /> : (m.status === "exported" || m.srcChanged) && <RowActions {...rs} noRepropose />}
@@ -1409,10 +1411,10 @@ function VatChip({ st }: { st?: VatStatus }) {
 }
 
 /** "Reconcile totals": per rate (XML LTSuat ↔ Σ lines) + invoice totals; choose the source when abnormal. */
-function VatRecon({ chk, cur, lock, onSrc }: { chk: VatCheck; cur: string; lock: boolean; onSrc: (s: VatSrc) => void }) {
+export function VatRecon({ chk, cur, lock, onSrc }: { chk: VatCheck; cur: string; lock: boolean; onSrc: (s: VatSrc) => void }) {
     const { t } = useTranslation();
     const m = (v: number | null) => (v == null ? "—" : fmtFcy(v, cur));
-    const ok = (b: boolean) => (b ? <span className="font-semibold text-wb-status-approved-text">✓</span> : <span className="font-semibold text-wb-status-rejected-text">✗</span>);
+    const ok = (b: boolean | null) => (b == null ? <span className="text-wb-ntrl-5">—</span> : b ? <span className="font-semibold text-wb-status-approved-text">✓</span> : <span className="font-semibold text-wb-status-rejected-text">✗</span>);
     const diff = (a: number | null, b: number) => (a == null ? null : Math.round((a - b) / chk.unit) * chk.unit);
     const th = "px-2 py-1.5 text-left text-wb-12 font-semibold whitespace-nowrap text-wb-ntrl-7";
     const td = "px-2 py-1 tabular-nums";
@@ -1442,7 +1444,12 @@ function VatRecon({ chk, cur, lock, onSrc }: { chk: VatCheck; cur: string; lock:
                                     <td className={td}>{r.rate || "—"} <span className="text-wb-11 text-wb-ntrl-5">({t("jn.vat.r.n", { n: r.lines })})</span></td>
                                     <td className={cn(td, "text-right")}>{m(r.baseXml)}</td>
                                     <td className={cn(td, "text-right", r.baseXml != null && Math.abs(r.baseXml - r.baseLines) > chk.unit / 2 && "font-semibold text-wb-status-rejected-text")}>{m(r.baseLines)}</td>
-                                    <td className={cn(td, "text-right")}>{m(r.taxXml)}</td>
+                                    <td className={cn(td, "text-right")}>
+                                        {m(r.taxXml)}
+                                        {r.taxXml != null && r.taxPct != null && Math.abs(r.taxXml - r.taxPct) > chk.unit && (
+                                            <span className="ml-1 cursor-help text-wb-status-rejected-text" title={t("jn.vat.xml_self", { v: m(r.taxPct) })} data-testid="jd-recon-xml-self">⚠</span>
+                                        )}
+                                    </td>
                                     <td className={cn(td, "text-right")}>{m(r.taxCalc)}</td>
                                     <td className={cn(td, "text-right", d ? (r.status === "abnormal" ? "font-semibold text-wb-status-rejected-text" : "text-wb-warn-text") : "text-wb-ntrl-5")}>{d == null ? "—" : d === 0 ? "0" : `${d > 0 ? "+" : "−"}${fmtFcy(Math.abs(d), cur)}`}</td>
                                     <td className={cn(td, "text-right font-semibold")}>{m(r.used)}</td>
@@ -1465,7 +1472,8 @@ function VatRecon({ chk, cur, lock, onSrc }: { chk: VatCheck; cur: string; lock:
                         <tr className="border-b border-wb-table-border/50"><td className={td}>{t("jn.vat.t.base")} <span className="font-mono text-wb-11 text-wb-ntrl-5">TgTCThue</span></td><td className={cn(td, "text-right")}>{m(T.baseXml)}</td><td className={cn(td, "text-right")}>{m(T.baseLines)}</td><td className="px-2">{ok(T.okBase)}</td></tr>
                         <tr className="border-b border-wb-table-border/50"><td className={td}>{t("jn.vat.t.tax")} <span className="font-mono text-wb-11 text-wb-ntrl-5">TgTThue</span></td><td className={cn(td, "text-right")}>{m(T.taxXml)}</td><td className={cn(td, "text-right")}>{m(T.taxUsed)}</td><td className="px-2">{ok(T.okTax)}</td></tr>
                         {T.fees !== 0 && <tr className="border-b border-wb-table-border/50"><td className={td}>{t("jn.fee.label")} <span className="font-mono text-wb-11 text-wb-ntrl-5">DSLPhi</span></td><td className={cn(td, "text-right")}>{m(T.fees)}</td><td className={cn(td, "text-right")}>{m(T.fees)}</td><td className="px-2">{ok(true)}</td></tr>}
-                        <tr><td className={td}>{t("jn.vat.t.total")} <span className="font-mono text-wb-11 text-wb-ntrl-5">TgTTTBSo</span></td><td className={cn(td, "text-right")}>{m(T.totalXml)}</td><td className={cn(td, "text-right")}>{m(T.baseXml + T.taxXml + T.fees)}</td><td className="px-2">{ok(T.okTotal)}</td></tr>
+                        <tr className="border-b border-wb-table-border/50"><td className={td}>{t("jn.vat.t.total")} <span className="font-mono text-wb-11 text-wb-ntrl-5">TgTTTBSo</span></td><td className={cn(td, "text-right")}>{m(T.totalXml)}</td><td className={cn(td, "text-right")}>{m(T.baseXml + T.taxXml + T.fees)}</td><td className="px-2">{ok(T.okTotal)}</td></tr>
+                        <tr data-testid="jd-recon-sum"><td className={td}>{t("jn.vat.t.sum")} <span className="font-mono text-wb-11 text-wb-ntrl-5">LTSuat</span></td><td className={td} /><td className={td} /><td className="px-2">{ok(T.okSum)}</td></tr>
                     </tbody>
                 </table>
             </div>

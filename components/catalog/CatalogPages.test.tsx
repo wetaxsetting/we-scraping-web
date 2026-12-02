@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
 
 const h = vi.hoisted(() => ({ request: vi.fn(), source: { DATA_SOURCE: "api" as "api" | "mock" } }));
 
@@ -96,6 +97,47 @@ describe("Danh mục VTHH", () => {
         fireEvent.click(screen.getByTestId("item-save"));
         expect(await screen.findByText("Mã đã tồn tại")).toBeTruthy();
         expect(screen.getByTestId("item-form")).toBeTruthy();
+    });
+});
+
+describe("Danh mục VTHH — import + history (audit 2026-12-02 F4, F2)", () => {
+    it("keeps the dialog open and lists the rows the server refused", async () => {
+        extra[`POST /companies/${MST}/catalog/items/batch`] = () => ok({ saved: 1, rows: [
+            { index: 0, id: "9", code: "HH00009", errors: [] },
+            { index: 1, id: null, code: "HH00010", errors: [{ field: "code", key: "cat.err.code_dup" }] },
+        ] });
+        renderPage(<ItemsPage />);
+        await screen.findAllByTestId("item-row");
+        fireEvent.click(screen.getAllByRole("button", { name: "more" })[0]);
+        fireEvent.click(await screen.findByText("Nhập từ Excel"));
+        const ws = XLSX.utils.aoa_to_sheet([["Mã (*)", "Tên (*)"], ["HH00009", "Thước"], ["HH00010", "Gôm"]]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "VTHH");
+        const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+        const f = new File([buf], "vthh.xlsx");
+        Object.defineProperty(f, "arrayBuffer", { value: async () => buf }); // jsdom File has no arrayBuffer()
+        fireEvent.change(screen.getByTestId("import-file"), { target: { files: [f] } });
+        const apply = await screen.findByTestId("import-apply");
+        await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false));
+        fireEvent.click(apply);
+        expect(await screen.findByTestId("import-partial")).toBeTruthy();
+        const row = [...screen.getByTestId("import-preview").querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("HH00010"))!;
+        expect(row.textContent).toContain("Lỗi");
+        expect(row.textContent).toContain("Mã đã tồn tại");
+        expect(screen.getByTestId("import-dialog")).toBeTruthy();
+    });
+
+    it("shows the stored change log in the item form footer", async () => {
+        extra[`GET /companies/${MST}/catalog/items/2/history`] = () => ok([
+            { at: "2026-12-02T09:15:00", by: "an", what: "Sửa tên" },
+            { at: "2026-12-01T08:00:00", by: "an", what: "Tạo mới" },
+        ]);
+        renderPage(<ItemsPage />);
+        const rows = await screen.findAllByTestId("item-row");
+        fireEvent.doubleClick(rows[0]);
+        const f = await screen.findByTestId("item-history");
+        expect(f.textContent).toContain("2026-12-02 09:15");
+        expect(f.getAttribute("title")).toBe("2026-12-02 09:15 · an · Sửa tên\n2026-12-01 08:00 · an · Tạo mới");
     });
 });
 
