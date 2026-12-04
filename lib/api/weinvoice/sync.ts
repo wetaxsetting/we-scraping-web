@@ -292,7 +292,7 @@ function credentialBody(password: string, username?: string, extra: Record<strin
  * engine, captcha solved server-side) and stores the account only when the portal accepts it — one call,
  * no polling (we-scraping-api docs/issues/weinvoice-gdt-login-test-synchronous-2026-11-06.md).
  * `onStep("login")` is emitted while the call runs (a few seconds).
- * The GDT-username field is not on the form yet → `gdt_username` is omitted unless `username` is given.
+ * `gdt_username` is sent only when the dialog's "Tên đăng nhập Cục Thuế" differs from the MST (blank = MST).
  * Errors: WBE3001 / WBE3003 / WBE3004 → invalid_tax_id / exists / quota; WBE3027 (portal rejected the
  * account) → wrong_password + the backend message; anything else (WBE3028 could not check now, network,
  * …) → `api` + backend message and code.

@@ -157,34 +157,55 @@ function Input(props: React.InputHTMLAttributes<HTMLInputElement> & { label: str
     );
 }
 
+/**
+ * MST + GDT login from the two dialog fields. The GDT login may differ from the MST (sub-account
+ * `1201496252-U002`); blank = log in with the MST. A sub-account typed into the MST box is split instead of
+ * rejected. Record: docs/issues/weinvoice-gdt-connect-login-field-2026-12-04.md
+ */
+export function splitGdtLogin(taxIdInput: string, loginInput: string): { taxId: string; username: string } | { error: "invalid_tax_id" | "invalid_username" } {
+    let taxId = taxIdInput.trim();
+    let username = loginInput.trim();
+    const sub = /^(\d{10}(?:-\d{3})?)-([A-Za-z][A-Za-z0-9]*)$/.exec(taxId);
+    if (sub && !username) {
+        username = taxId;
+        taxId = sub[1];
+    }
+    if (!/^\d{10}(-\d{3})?$/.test(taxId)) return { error: "invalid_tax_id" };
+    if (username && (username.length > 64 || /\s/.test(username))) return { error: "invalid_username" };
+    return { taxId, username: username === taxId ? "" : username };
+}
+
 /** Add MST — login to GDT; captcha is solved automatically (Invoy "Tự điền captcha"). */
 function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { t } = useTranslation();
     const { toast } = useDialog();
     const [taxId, setTaxId] = useState("");
+    const [login, setLogin] = useState("");
     const [pw, setPw] = useState("");
     const [label, setLabel] = useState("");
     const [phase, setPhase] = useState<"form" | "captcha" | "login" | "ok" | "fail">("form");
     const [captcha, setCaptcha] = useState<{ code: string; src: string } | null>(null);
     const [typed, setTyped] = useState("");
-    const [error, setError] = useState<ConnectError | null>(null);
+    const [error, setError] = useState<ConnectError | "invalid_username" | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | undefined>();
     const [engineStep, setEngineStep] = useState<string | null>(null);
 
     const submit = async () => {
         setError(null);
         setErrorMsg(undefined);
-        if (!/^\d{10}(-\d{3})?$/.test(taxId.trim())) {
-            setError("invalid_tax_id");
+        const ids = splitGdtLogin(taxId, login);
+        if ("error" in ids) {
+            setError(ids.error);
             return;
         }
+        setTaxId(ids.taxId);
+        setLogin(ids.username);
         if (DATA_SOURCE === "api") {
             // The engine solves the GDT captcha server-side: show its real step, never a simulated captcha.
             setCaptcha(null);
             setEngineStep(null);
             setPhase("login");
-            // No GDT-username field on the form yet (open decision) → gdt_username = MST.
-            const res = await addConnection({ taxId: taxId.trim(), password: pw, label: label.trim() }, setEngineStep);
+            const res = await addConnection({ taxId: ids.taxId, username: ids.username, password: pw, label: label.trim() }, setEngineStep);
             setPw(""); // never kept after the attempt (§3.10)
             if (res.ok) {
                 setPhase("ok");
@@ -207,7 +228,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         }
         await sleep(300);
         setPhase("login");
-        const res = await addConnection({ taxId: taxId.trim(), password: pw, label: label.trim() });
+        const res = await addConnection({ taxId: ids.taxId, username: ids.username, password: pw, label: label.trim() });
         setPw(""); // the GDT password is never kept in the browser after the attempt (§3.10)
         if (res.ok) {
             setPhase("ok");
@@ -249,7 +270,8 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                 </div>
             ) : (
                 <div className="flex flex-col gap-4">
-                    <Input label={t("conn.f.mst")} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder="0109999003" hint={t("conn.f.mst_hint")} disabled={busy} error={error === "invalid_tax_id" ? t("conn.err.invalid_tax_id") : error === "exists" ? t("conn.err.exists") : undefined} />
+                    <Input label={t("conn.f.mst")} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder="0109999003" hint={t("conn.f.mst_hint")} disabled={busy} error={error === "invalid_tax_id" ? t("conn.err.invalid_tax_id") : error === "exists" ? t("conn.err.exists") : undefined} data-testid="conn-add-mst" />
+                    <Input label={t("conn.f.login")} value={login} onChange={(e) => setLogin(e.target.value)} placeholder={taxId.trim() || "0109999003-U002"} hint={t("conn.f.login_hint")} disabled={busy} error={error === "invalid_username" ? t("conn.err.invalid_username") : undefined} autoComplete="off" data-testid="conn-add-login" />
                     <Input label={t("conn.f.password")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} hint={t("conn.f.password_hint")} disabled={busy} />
                     <Input label={t("conn.f.label")} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.f.label_ph")} disabled={busy} />
                     {(phase === "captcha" || phase === "login" || phase === "fail") && captcha && (
@@ -275,7 +297,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                             <Loader2 className="size-4 wb-spin text-brand" /> {engineStep === "login" || engineStep === "captcha" ? t(`sync.step.${engineStep}`) : t("conn.logging_in")}
                         </p>
                     )}
-                    {phase === "fail" && error && error !== "invalid_tax_id" && error !== "exists" && (error !== "api" || errorMsg) && (
+                    {phase === "fail" && error && error !== "invalid_tax_id" && error !== "invalid_username" && error !== "exists" && (error !== "api" || errorMsg) && (
                         <div className="flex items-start gap-2 rounded-md bg-wb-status-rejected-bg px-3 py-2 text-wb-13 text-wb-status-rejected-text">
                             <XCircle className="mt-0.5 size-4 shrink-0" />
                             {/* `api`: a backend refusal with no screen message of its own (e.g. WBE1003) — its text + code only. */}
