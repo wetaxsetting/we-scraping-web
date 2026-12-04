@@ -3410,6 +3410,7 @@
     "sync.toast_done": "Sync complete: {n} new invoices, {x} XML",
     "conn.subtitle": "Invoice lookup accounts on hoadondientu.gdt.gov.vn for each Tax ID",
     "conn.quota": "{n}/{max} Tax IDs used",
+    "conn.count": "{n} tax codes managed",
     "conn.add": "Add Tax ID",
     "conn.add_title": "Connect new Tax ID",
     "conn.col.mst": "Tax ID",

@@ -3160,6 +3160,7 @@
     "sync.toast_done": "Đồng bộ xong: {n} hoá đơn mới, {x} XML",
     "conn.subtitle": "Tài khoản tra cứu hoá đơn trên hoadondientu.gdt.gov.vn của từng MST",
     "conn.quota": "Đã dùng {n}/{max} MST",
+    "conn.count": "Đang quản lý {n} MST",
     "conn.add": "Thêm MST",
     "conn.add_title": "Kết nối MST mới",
     "conn.col.mst": "Mã số thuế",

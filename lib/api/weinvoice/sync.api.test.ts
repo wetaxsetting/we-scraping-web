@@ -59,6 +59,16 @@ describe("loadCompanies / loadSyncHistory (api)", () => {
         expect(getCompanyMeta("0109999003")).toEqual({ apiStatus: "need_password", statusMessage: "", hasPassword: false, defaultCompany: false });
     });
 
+    // docs/issues/weinvoice-unlimited-tax-codes-per-user-2026-11-16.md — the backend sends max = null when there is no limit.
+    it("GET /companies with quota.max = null → no limit, even after a capped answer", async () => {
+        routes({ "GET /companies": ok({ companies: [COMPANY], quota: { used: 1, max: 3 } }) });
+        await loadCompanies();
+        expect(getQuotaMax()).toBe(3);
+        routes({ "GET /companies": ok({ companies: [COMPANY], quota: { used: 1, max: null } }) });
+        await loadCompanies();
+        expect(getQuotaMax()).toBeNull();
+    });
+
     it("pending / error keep the backend status + status_message in the meta", async () => {
         routes({ "GET /companies": companies({ ...COMPANY, status: "pending" }, { ...COMPANY, tax_id: "0109999003", status: "error", status_message: "Sai mật khẩu" }) });
         await loadCompanies();

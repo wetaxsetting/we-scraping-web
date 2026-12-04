@@ -25,12 +25,13 @@ import { DATA_SOURCE } from "@/lib/api/weinvoice/source";
 import { WeInvoiceApiError, wiDelete, wiGet, wiPatch, wiPost, wiPut } from "@/lib/api/weinvoice/http";
 import { sleep } from "@/lib/utils";
 
-/** Commercial cap on managed MSTs per account (spec: 5 — still to be confirmed by PO). */
-export const MAX_CONNECTIONS = 5;
-
-/** `quota.max` from the last GET /companies (API mode); MAX_CONNECTIONS until then / in mock mode. */
-let quotaMax = MAX_CONNECTIONS;
-export function getQuotaMax(): number {
+/**
+ * Cap on managed MSTs per account: `quota.max` from the last GET /companies, `null` = no limit (the backend default
+ * since 2026-11-16 — spec v1.0 only had a prototype value of 5; docs/issues/weinvoice-unlimited-tax-codes-per-user-2026-11-16.md).
+ * Mock mode: no limit.
+ */
+let quotaMax: number | null = null;
+export function getQuotaMax(): number | null {
     return quotaMax;
 }
 
@@ -55,7 +56,7 @@ type CompanyItemWire = {
     createdAt: string | null;
 };
 /** GET /companies → `{ companies[CompanyItem], quota{used, max} }` (`CompanyListResponse`). */
-type CompanyListWire = { companies: CompanyItemWire[] | null; quota: { used: number; max: number } | null };
+type CompanyListWire = { companies: CompanyItemWire[] | null; quota: { used: number; max: number | null } | null };
 /** `RequestAccepted` — `{ request_id, subject }` (POST /companies, PUT …/password, POST /sync-runs items). */
 type RequestAcceptedWire = { requestId: string; subject: string | null };
 
@@ -180,7 +181,7 @@ export async function loadCompanies(): Promise<void> {
     const data = await wiGet<CompanyListWire>("/companies");
     companyMeta.clear();
     const rows = (data?.companies ?? []).map(toConnection);
-    if (typeof data?.quota?.max === "number") quotaMax = data.quota.max;
+    quotaMax = typeof data?.quota?.max === "number" && data.quota.max > 0 ? data.quota.max : null;
     setState((s) => {
         s.connections = rows;
     });
@@ -319,7 +320,6 @@ export async function addConnection(
     if (!/^\d{10}(-\d{3})?$/.test(taxId)) return { ok: false, error: "invalid_tax_id" };
     const existing = getState().connections.find((c) => c.taxId === taxId);
     if (existing && existing.status === "connected") return { ok: false, error: "exists" };
-    if (!existing && getState().connections.length >= MAX_CONNECTIONS) return { ok: false, error: "quota" };
     // Demo rule from UI Spec v1.0 screen "Kết nối Cục Thuế": a password containing "sai" simulates a login failure.
     if (/sai/i.test(input.password)) return { ok: false, error: "wrong_password" };
     const now = new Date().toISOString();

@@ -33,7 +33,9 @@ export default function ConnectionsPage() {
     const [labelFor, setLabelFor] = useState<GdtConnection | null>(null);
     const [syncFor, setSyncFor] = useState<string | null>(null);
     // API mode: quota.max from GET /companies (read on each render; loadCompanies updates the store right after).
+    // null = no limit (default since 2026-11-16).
     const maxConnections = getQuotaMax();
+    const atLimit = maxConnections !== null && connections.length >= maxConnections;
 
     const openAdd = () => {
         setAddKey((k) => k + 1);
@@ -54,11 +56,13 @@ export default function ConnectionsPage() {
     return (
         <PageLayout>
             <PageHeader title={t("nav.i.gdt")} subtitle={t("conn.subtitle")}>
-                <span className="text-wb-13 text-wb-ntrl-6">{t("conn.quota", { n: connections.length, max: maxConnections })}</span>
+                <span className="text-wb-13 text-wb-ntrl-6">
+                    {maxConnections === null ? t("conn.count", { n: connections.length }) : t("conn.quota", { n: connections.length, max: maxConnections })}
+                </span>
                 <Button size="md"
                     variant="primary"
                     icon={<Plus />}
-                    onClick={() => (connections.length >= maxConnections ? alert({ title: t("conn.err.quota"), kind: "warning", message: t("conn.err.quota_msg", { max: maxConnections }) }) : openAdd())}
+                    onClick={() => (atLimit ? alert({ title: t("conn.err.quota"), kind: "warning", message: t("conn.err.quota_msg", { max: maxConnections }) }) : openAdd())}
                 >
                     {t("conn.add")}
                 </Button>

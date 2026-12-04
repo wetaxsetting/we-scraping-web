@@ -3167,6 +3167,7 @@
     "sync.toast_done": "동기화 완료: 신규 계산서 {n}건, XML {x}건",
     "conn.subtitle": "사업자번호(MST)별 hoadondientu.gdt.gov.vn 계산서 조회 계정",
     "conn.quota": "MST {max}개 중 {n}개 사용",
+    "conn.count": "관리 중인 사업자번호 {n}개",
     "conn.add": "MST 추가",
     "conn.add_title": "새 MST 연결",
     "conn.col.mst": "사업자번호(MST)",
