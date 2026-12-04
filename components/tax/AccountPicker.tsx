@@ -45,7 +45,10 @@ export function AccountPicker({
     const [q, setQ] = useState("");
     const ref = useRef<HTMLDivElement>(null);
     const popRef = useRef<HTMLDivElement>(null);
-    const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+    // `host` = the open dialog the picker sits in (null = page). A Radix modal blocks clicks, focus and scroll outside its
+    // content, so inside a dialog the dropdown must live in that dialog, not in document.body
+    // (docs/bugs/weinvoice-journal-voucher-detail-account-picker-fix-2026-12-04.md).
+    const [pos, setPos] = useState<{ top: number; left: number; host: HTMLElement | null } | null>(null);
     const cur = accounts.find((a) => a.no === value);
 
     useEffect(() => {
@@ -64,9 +67,17 @@ export function AccountPicker({
         if (disabled) return;
         if (!open && compact && ref.current) {
             const r = ref.current.getBoundingClientRect();
+            const host = ref.current.closest<HTMLElement>('[role="dialog"]');
+            // the dialog is `fixed` + translated, so it is the containing block: use coordinates relative to it
+            const b = host ? host.getBoundingClientRect() : { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
             const h = 400;
-            const top = r.bottom + h > window.innerHeight && r.top > h ? r.top - h - 4 : r.bottom + 4;
-            setPos({ top, left: Math.min(r.left, window.innerWidth - 372) });
+            const w = 360;
+            const below = b.bottom - r.bottom;
+            const above = r.top - b.top;
+            let top = below < h + 4 && above > below ? r.top - h - 4 : r.bottom + 4;
+            if (host) top = Math.max(b.top + 4, Math.min(top, b.bottom - h - 4));
+            const left = Math.max(b.left + 4, Math.min(r.left, b.right - w - 12));
+            setPos({ top: top - b.top, left: left - b.left, host });
         }
         setOpen((o) => !o);
     };
@@ -107,7 +118,7 @@ export function AccountPicker({
                 {!compact && <span className="min-w-0 flex-1 truncate text-wb-ntrl-6">{cur?.name ?? (value ? t("jn.acc_missing") : "")}</span>}
                 {!disabled && <ChevronDown className="size-4 shrink-0 text-wb-ntrl-6" />}
             </button>
-            {open && (compact ? pos && createPortal(<div ref={popRef} style={{ position: "fixed", top: pos.top, left: pos.left }} className="z-50 w-[360px] rounded-lg bg-white shadow-wb-popup ring-1 ring-black/5">{panel()}</div>, document.body) : (
+            {open && (compact ? pos && createPortal(<div ref={popRef} style={{ position: pos.host ? "absolute" : "fixed", top: pos.top, left: pos.left }} className="z-50 w-[360px] rounded-lg bg-white shadow-wb-popup ring-1 ring-black/5" data-testid="acc-picker-pop">{panel()}</div>, pos.host ?? document.body) : (
                 <div ref={popRef} className={cn("absolute top-full z-30 mt-1 w-[360px]", align === "right" ? "right-0" : "left-0", " rounded-lg bg-white shadow-wb-popup ring-1 ring-black/5")}>{panel()}</div>
             ))}
         </div>
