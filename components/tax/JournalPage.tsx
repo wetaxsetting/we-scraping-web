@@ -19,6 +19,7 @@ import SearchInput from "@/components/shared/SearchInput";
 import { Select } from "@/components/shared/Select";
 import StatusPill, { type StatusPillVariant } from "@/components/shared/StatusPill";
 import { AccountPicker } from "@/components/tax/AccountPicker";
+import { PartnerPicker } from "@/components/tax/PartnerPicker";
 import { Button } from "@/components/ui/button";
 import { periodRange, type PeriodKind } from "@/lib/api/weinvoice/checks";
 import {
@@ -942,12 +943,17 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
                             {t("jn.r.dir")}
                             <Select value={r.direction} width={130} options={[{ value: "purchase", label: t("dir.purchase") }, { value: "sales", label: t("dir.sales") }]} onChange={(v) => set({ direction: v, main: v === "purchase" ? pd.service : pd.revenue, counter: v === "purchase" ? pd.payable : pd.receivable, vatAcc: undefined, partnerTaxId: undefined, partnerName: undefined })} />
                         </label>
-                        <label className={lbl}>
+                        {/* div, not label: a label would forward clicks inside the open list to the picker button (UI Spec v1.2 PartnerPicker) */}
+                        <div className={lbl}>
                             {t("jn.r.partner")}
-                            <input className={cn(inp, "w-[300px]")} list="jn-partners" value={r.partnerTaxId ?? ""} placeholder={t("jn.r.any")} onChange={(e) => set({ partnerTaxId: e.target.value.trim() || undefined, partnerName: names.get(e.target.value.trim()) })} data-testid="rule-partner" />
-                            <datalist id="jn-partners">{partners.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</datalist>
-                            {r.partnerTaxId && <span className="max-w-[300px] truncate text-wb-11">{names.get(r.partnerTaxId) ?? r.partnerName ?? ""}</span>}
-                        </label>
+                            <PartnerPicker
+                                value={r.partnerTaxId ?? ""}
+                                onChange={(v) => set({ partnerTaxId: v || undefined, partnerName: v ? names.get(v) ?? r.partnerName : undefined })}
+                                partners={r.partnerTaxId && !names.has(r.partnerTaxId) ? [[r.partnerTaxId, r.partnerName ?? ""], ...partners] : partners}
+                                width={300}
+                                testId="rule-partner"
+                            />
+                        </div>
                         <label className={lbl}>
                             {t("jn.r.item")}
                             <span className="flex gap-1">

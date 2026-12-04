@@ -4641,6 +4641,7 @@
     "jn.go_accounts": "계정과목표 →",
     "jn.partner_search": "MST 또는 거래처명 입력…",
     "jn.partner_note": "이 MST의 계산서 거래처 {n}곳",
+    "jn.partner_empty": "해당 거래처 없음",
     "jn.err": "분개 작업을 완료하지 못했습니다. 다시 시도하세요.",
     "jn.exported_vouchers": "가져오기 파일을 내보냈습니다(전표 {n}건) — 전표가 내보냄 상태로 바뀌었습니다",
     "inv.fx_missing_n": "환율 없는 송장 {n}건"

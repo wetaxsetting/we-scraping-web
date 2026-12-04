@@ -4884,6 +4884,7 @@
     "jn.go_accounts": "Chart of accounts →",
     "jn.partner_search": "Type tax ID or partner name…",
     "jn.partner_note": "{n} partners with invoices for this tax ID",
+    "jn.partner_empty": "No matching partner",
     "jn.err": "The journal action could not be completed. Please try again.",
     "jn.exported_vouchers": "Exported the import file ({n} vouchers) — vouchers are now Exported",
     "inv.fx_missing_n": "{n} invoice(s) missing a rate"

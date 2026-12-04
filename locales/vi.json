@@ -4634,6 +4634,7 @@
     "jn.go_accounts": "Hệ thống tài khoản →",
     "jn.partner_search": "Gõ MST hoặc tên đối tác…",
     "jn.partner_note": "{n} đối tác có hoá đơn của MST này",
+    "jn.partner_empty": "Không có đối tác phù hợp",
     "jn.err": "Không thực hiện được thao tác hạch toán. Vui lòng thử lại.",
     "jn.exported_vouchers": "Đã xuất file nhập ({n} chứng từ) — chứng từ chuyển sang Đã xuất",
     "inv.fx_missing_n": "{n} HĐ thiếu tỷ giá"
