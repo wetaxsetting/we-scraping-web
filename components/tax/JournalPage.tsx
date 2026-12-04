@@ -119,6 +119,32 @@ const num = (ref: string) => {
 };
 const rateText = (r?: string) => r ?? "";
 
+export type EmptyExportReason = "not_approved" | "all_exported" | "other";
+const EMPTY_EXPORT_MSG: Record<EmptyExportReason, string> = {
+    not_approved: "jn.nothing_approved",
+    all_exported: "jn.nothing_all_exported",
+    other: "jn.nothing_export",
+};
+
+/**
+ * Vouchers "Tải file nhập" / "Bảng kê" would send, and — when none — why, so the toast can say what to do next
+ * (docs/issues/weinvoice-journal-export-empty-message-2026-12-04.md). Filter unchanged from UI Spec v1.2.
+ */
+export function pickExport(
+    invIds: string[],
+    meta: Record<string, Pick<VoucherMeta, "status" | "srcChanged" | "noRate"> | undefined>,
+    opt: { withExported: boolean; onlyApproved: boolean },
+): { ids: string[]; reason?: EmptyExportReason } {
+    const eligible = invIds.filter((id) => {
+        const m = meta[id];
+        return m && !m.srcChanged && !m.noRate;
+    });
+    const notExported = eligible.filter((id) => opt.withExported || meta[id]!.status !== "exported");
+    const ids = notExported.filter((id) => !opt.onlyApproved || meta[id]!.status !== "draft");
+    if (ids.length) return { ids };
+    return { ids, reason: notExported.length ? "not_approved" : eligible.length ? "all_exported" : "other" };
+}
+
 function groupByInvoice(rows: Row[]): Group[] {
     const map = new Map<string, Row[]>();
     for (const r of rows) map.set(r.invId, [...(map.get(r.invId) ?? []), r]);
@@ -333,17 +359,13 @@ export default function JournalPage() {
         onVatSrc: (v) => void act(() => setVatSrc(period, id, v)),
     });
 
-    const exportIds = () => groups.filter((g) => {
-        const m = meta[g.invId];
-        return m && !m.srcChanged && !m.noRate && (withExported || m.status !== "exported") && (!onlyApproved || approved.has(g.invId));
-    }).map((g) => g.invId);
     const runExport = (format: "listing" | ImportFmt) => {
-        const ids = exportIds();
+        const { ids, reason } = pickExport(groups.map((g) => g.invId), meta, { withExported, onlyApproved });
         if (format !== "listing") {
             const miss = groups.filter((g) => meta[g.invId]?.noRate).length;
             if (miss) toast(t("jn.fx_skip", { n: miss }), "error");
         }
-        if (!ids.length) return toast(t("jn.nothing_approved"), "info");
+        if (!ids.length) return toast(t(EMPTY_EXPORT_MSG[reason!]), "info");
         void act(async () => {
             const c = await exportJournal(period, format, ids);
             toast(format === "listing" ? t("jn.exported_listing", { n: c }) : t("jn.exported_vouchers", { n: c }));
