@@ -2,11 +2,15 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ path: "/tools/taxpayer-lookup" }));
-vi.mock("next/navigation", () => ({ usePathname: () => h.path, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => h.path, useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
 import ComingSoon from "@/components/soon/ComingSoon";
 import Sidebar from "@/components/layout/Sidebar";
-import { ComingSoonCard } from "@/components/checks/ComingSoonCard";
+import InvoiceCheckPage from "@/components/checks/InvoiceCheckPage";
+import SupplierRiskPage from "@/components/checks/SupplierRiskPage";
+import FiledPage from "@/components/tax/FiledPage";
+import TaxpayerLookupPage from "@/components/tools/TaxpayerLookupPage";
+import { DialogProvider } from "@/components/shared/dialog";
 import { LocaleProvider } from "@/lib/i18n";
 import { resetState } from "@/lib/api/weinvoice/store";
 
@@ -17,8 +21,8 @@ const internal = /\bMVP\b|Lộ trình|lộ trình|Function List|WBS|UI Spec|MÔ 
 beforeEach(() => resetState());
 
 describe("roadmap / MVP labels", () => {
-    it("the simulated screens show a plain 'Sắp ra mắt' page", () => {
-        for (const path of ["/tools/taxpayer-lookup", "/tax/filed", "/tools/pdf-merge", "/reports/listing"]) {
+    it("a roadmap screen shows a plain 'Sắp ra mắt' page", () => {
+        for (const path of ["/tools/pdf-merge", "/reports/listing"]) {
             h.path = path;
             const { container, unmount } = render(<LocaleProvider><ComingSoon /></LocaleProvider>);
             expect(screen.getByText("Sắp ra mắt")).toBeTruthy();
@@ -36,9 +40,12 @@ describe("roadmap / MVP labels", () => {
         }
     });
 
-    it("a check without real data is a 'Sắp ra mắt' card, not a run button", () => {
-        render(<LocaleProvider><ComingSoonCard icon={<span />} title="Trạng thái nhà cung cấp" hint="x" /></LocaleProvider>);
-        expect(screen.getByText("Sắp ra mắt")).toBeTruthy();
-        expect(screen.queryByRole("button")).toBeNull();
+    it("the check / filed / lookup screens keep their content but drop the MVP banners and notes", () => {
+        for (const Page of [InvoiceCheckPage, SupplierRiskPage, FiledPage, TaxpayerLookupPage]) {
+            const { container, unmount } = render(<LocaleProvider><DialogProvider><Page /></DialogProvider></LocaleProvider>);
+            expect(container.textContent).not.toMatch(internal);
+            expect(container.textContent).not.toMatch(/Bản chính thức: weinvoice-api/);
+            unmount();
+        }
     });
 });

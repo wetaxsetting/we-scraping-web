@@ -1,10 +1,10 @@
-# WeInvoice — Remove Roadmap / MVP Labels and Hide Simulated Data — Test Result
+# WeInvoice — Remove Roadmap / MVP Labels — Test Result
 
 **Date:** 2026-12-07
 **Type:** TEST RESULT
 **Status:** PASS
 **Repository:** we-scraping-web
-**Related Record:** [WeInvoice — Remove Roadmap / MVP Labels and Hide Simulated Data](../../issues/weinvoice-roadmap-and-simulation-labels-cleanup-2026-12-07.md)
+**Related Record:** [WeInvoice — Remove Roadmap / MVP Labels](../../issues/weinvoice-roadmap-and-simulation-labels-cleanup-2026-12-07.md)
 
 ## Scope
 
@@ -48,3 +48,19 @@ PASS
 ## Recommendation
 
 READY FOR MANUAL COMMIT
+
+## Re-run after the correction (2026-12-07, labels only)
+
+Scope: the 4 screens restored from `4857ad7` with only `SimBanner` (+ `filed.note`) removed; `ComingSoonCard`
+removed; partner results back in the command palette; only label keys removed from the locales.
+Branch `scraping-data` · Commit: NOT COMMITTED (on top of `283ff4e`).
+
+| Test / Command | Result | Evidence |
+|---|---|---|
+| `npx vitest run` | PASS | 47 files, 352 tests passed |
+| `npx vitest run components/soon` | PASS | 3/3 — ComingSoon (`/tools/pdf-merge`, `/reports/listing`), sidebar, and InvoiceCheckPage / SupplierRiskPage / FiledPage / TaxpayerLookupPage render with no MVP / roadmap text and no "Bản chính thức: weinvoice-api" |
+| same, with the 4 screens + `vi.json` + `SimBanner.tsx` from `4857ad7` (restored afterwards) | FAIL as expected | 2/3 failed |
+| `npx tsc --noEmit -p .` | PASS for source | 0 errors outside stale `.next/types` |
+| `npx eslint components app lib` | 5 errors, 1 warning — pre-existing | same 6 on the committed state (`git stash`): `set-state-in-effect` in DateField, InteractiveDateRangePicker, SearchSelect, LocaleProvider; `<img>` in InfoIcon |
+
+Browser: NOT RUN (login required). Final result of the re-run: PASS.

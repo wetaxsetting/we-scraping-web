@@ -1,7 +1,7 @@
 "use client";
 
-import ComingSoon from "@/components/soon/ComingSoon";
+import Screen from "@/components/tax/FiledPage";
 
 export default function Page() {
-    return <ComingSoon />;
+    return <Screen />;
 }

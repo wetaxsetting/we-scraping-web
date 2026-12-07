@@ -1,11 +1,11 @@
-# WeInvoice — Remove Roadmap / MVP Labels and Hide Simulated Data
+# WeInvoice — Remove Roadmap / MVP Labels
 
 **Date:** 2026-12-07
 **Type:** ISSUE
 **Current Work Classification:** ISSUE
 **Status:** READY FOR MANUAL COMMIT
 **Repository:** we-scraping-web
-**Approval Status:** APPROVED (user, 2026-12-07: screenshots + "giúp t luôn cái này"; choice "Đổi thành Sắp ra mắt")
+**Approval Status:** APPROVED (user, 2026-12-07: screenshots + "giúp t luôn cái này"; corrected the same day: "t muốn bạn xóa các phần tô vàng thôi. còn cấu trúc nó sau thì dữ nguyên vậy")
 **Implementation Status:** COMPLETE
 **Test Status:** PASS
 **Evidence:** [audit](../audits/weinvoice-test-only-ui-removal-audit-2026-12-07.md) §2 ·
@@ -25,22 +25,18 @@ Real users see internal / prototype text:
 
 ## Decision (user)
 
-Simulated-data parts become **"Sắp ra mắt"**; parts using real invoice data stay.
+**Remove only the highlighted (yellow) labels; keep every screen's structure and content.**
 
-| Part | Data | Target |
-|---|---|---|
-| Tờ khai đã nộp (`/tax/filed`) | simulated tax portal (`taxportal.ts`) | ComingSoon page |
-| Tra cứu người nộp thuế (`/tools/taxpayer-lookup`) | simulated registry (`registry.ts`) | ComingSoon page |
-| Kiểm tra hoá đơn — "Đối chiếu thông tin đối tác với CQT" | simulated registry | "Sắp ra mắt" card; direction toggle moves to the period card |
-| Kiểm tra hoá đơn — biến động / thiếu XML / ngày ký | invoices | unchanged |
-| Rủi ro NCC — "Trạng thái nhà cung cấp" (+ detail drawer) | simulated registry | "Sắp ra mắt" card |
-| Rủi ro NCC — "Thuế suất bất thường" | invoices | unchanged |
-| Command palette partner results → taxpayer lookup | simulated registry | removed |
+The first pass (commit `283ff4e`, pushed to `scraping-data`) went further: on the user's earlier choice "Đổi thành
+'Sắp ra mắt'" it replaced 4 screens / checks with "Sắp ra mắt" (Tờ khai đã nộp, Tra cứu NNT → ComingSoon; partner
+check in Kiểm tra hoá đơn and supplier status in Rủi ro NCC → a "Sắp ra mắt" card; partner results dropped from the
+command palette). The user corrected this: only the labels go. The correction restores those screens from
+`4857ad7` and removes only the labels from them.
 
 ## Scope
 
-Sidebar badge + footer, `ComingSoon` (pill, title text, note), command palette hint, the 4 screens above,
-`SimBanner` deleted, locale keys `sim.*`, `soon.phase`, `soon.note` (+ keys left unused by the deleted screens).
+Sidebar phase badge + footer, `ComingSoon` phase pill / title text / note, command palette "Lộ trình Px" hint,
+the "MVP … MÔ PHỎNG" banners (`SimBanner`) on the 4 screens, `filed.note`, `bulk.note`, and their locale keys.
 
 ## Out of Scope
 
@@ -60,33 +56,34 @@ NONE.
 
 ## Implementation
 
+Final state (after the correction):
+
 - `components/layout/Sidebar.tsx`: phase badge and "WeInvoice · UI Spec v1.0" footer removed.
-- `components/soon/ComingSoon.tsx`: phase pill and "Function List / WBS" note removed; `soon.title` =
-  "Sắp ra mắt" / "Coming soon" / "출시 예정".
-- `components/layout/CommandPalette.tsx`: non-MVP pages hint "Sắp ra mắt" instead of "Lộ trình Px"; partner results
-  (they opened the simulated taxpayer lookup) and the taxpayer-lookup default entry removed.
-- `app/(dashboard)/tax/filed/page.tsx`, `app/(dashboard)/tools/taxpayer-lookup/page.tsx` → `ComingSoon`;
-  `components/tax/FiledPage.tsx`, `components/tools/TaxpayerLookupPage.tsx` deleted.
-- `components/checks/ComingSoonCard.tsx` (new): card with "Sắp ra mắt" pill, no action.
-- `components/checks/InvoiceCheckPage.tsx`: partner check → `ComingSoonCard`; the purchase/sales toggle and the
-  invoice count moved to the period card (they still drive the 3 review items).
-- `components/checks/SupplierRiskPage.tsx`: supplier status table, chips, search, pagination and detail drawer →
-  `ComingSoonCard`; "Thuế suất bất thường" unchanged.
-- `components/checks/SimBanner.tsx` deleted.
+- `components/soon/ComingSoon.tsx`: phase pill and "Function List / WBS" note removed; `soon.title` (the line
+  "Có trong lộ trình — chưa thuộc phạm vi MVP") now reads "Sắp ra mắt" / "Coming soon" / "출시 예정".
+- `components/layout/CommandPalette.tsx`: non-MVP pages hint "Sắp ra mắt" instead of "Lộ trình Px"; everything
+  else as before (partner results and the taxpayer-lookup entry kept).
+- `components/checks/InvoiceCheckPage.tsx`, `components/checks/SupplierRiskPage.tsx`,
+  `components/tax/FiledPage.tsx`, `components/tools/TaxpayerLookupPage.tsx`: same content as before, only the
+  `<SimBanner>` removed; `FiledPage` also loses the "Bản chính thức: weinvoice-api …" line (`filed.note`).
+- `components/checks/SimBanner.tsx` deleted (no user left).
 - `components/sync/SyncPages.tsx`: "Bản chính thức chạy nền trên máy chủ…" line removed.
-- `locales/{vi,en,ko}.json`: `sim.*`, `soon.phase`, `soon.note`, `pal.g.partners`, `pal.partner_hint`, `bulk.note`
-  and the `filed.*` / `tp.*` / `risk.*` / `chk.*` keys nothing references any more (186 + 1 per file).
-- Kept: `lib/api/weinvoice/registry.ts`, `taxportal.ts`, `checks.ts` (`checkValidity`, `supplierRisk`) — API seam
-  for when a real registry / portal exists; now unused by screens.
+- `locales/{vi,en,ko}.json`: removed `sim.registry`, `sim.portal`, `soon.phase`, `soon.note`, `bulk.note`,
+  `filed.note`, and the `td.*` keys left over from the test-data loader removal (17); `soon.title` reworded.
+- Correction relative to `283ff4e`: `/tax/filed` and `/tools/taxpayer-lookup` routes render their screens again;
+  `components/checks/ComingSoonCard.tsx` removed; the 186 `filed.*` / `tp.*` / `risk.*` / `chk.*` /
+  `pal.g.partners` / `pal.partner_hint` keys restored.
 
 ## UI Impact
 
-See Implementation. Real-data checks unchanged.
+Labels gone; layouts, tables, buttons and data unchanged. The screens on simulated data (registry / tax portal) still
+show simulated data — without the banner saying so (user's choice).
 
 ## Verification
 
-vitest 47 files / 352 tests PASS (new `RoadmapLabels.test.tsx` fails 3/3 on the old code); tsc 0 source errors;
-eslint clean. Browser: NOT RUN (login required).
+vitest 47 files / 352 tests PASS. `RoadmapLabels.test.tsx` (3 tests) now also renders the 4 restored screens and
+fails 2/3 with the bannered versions; tsc 0 source errors; eslint: only the 5 existing `set-state-in-effect`
+errors in untouched shared components. Browser: NOT RUN (login required).
 
 ## Test Evidence
 
@@ -97,6 +94,7 @@ Final test result: PASS
 
 ## Known Limitations / Follow-up
 
-- "Tài khoản con" (`/settings/users`) still shows "MVP: lời mời … mô phỏng" and simulates invites.
-- `header.backup_hint`, `jn.mst.sim` contain "MVP" / "MÔ PHỎNG" but no screen uses them; `mail.oauth_title`
-  "(mô phỏng)" and the "simulate email" button appear only in mock mode.
+- The 4 screens above still show simulated registry / tax-portal data, now with no banner telling the user so.
+- Still contain "MVP" text, not in the highlighted parts so not touched: "Tài khoản con" `sub.note`, Tra cứu NNT
+  `tp.rec_note` ("MVP: nhập tay. Bản chính thức: …"), Rủi ro NCC drawer `sim.source` ("… (MVP)"); unused keys
+  `header.backup_hint`, `jn.mst.sim`.

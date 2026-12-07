@@ -7,7 +7,7 @@
 **Status:** COMPLETE
 **Repository:** we-scraping-web (with api + engine trace)
 **Investigation Status:** COMPLETE
-**Approval Status:** APPROVED — option 2 only (user, 2026-12-07: "Xoá code test"); option 3a ("Sắp ra mắt") approved later the same day — [record](../issues/weinvoice-roadmap-and-simulation-labels-cleanup-2026-12-07.md)
+**Approval Status:** APPROVED — option 2 only (user, 2026-12-07: "Xoá code test"); labels removal approved later the same day, labels only (structure kept) — [record](../issues/weinvoice-roadmap-and-simulation-labels-cleanup-2026-12-07.md)
 **Implementation Status:** COMPLETE (option 2, READY FOR MANUAL COMMIT) — [web](../issues/weinvoice-test-data-loader-removal-2026-12-07.md) · [api](../../../we-scraping-api/docs/issues/weinvoice-test-data-loader-removal-2026-12-07.md)
 
 ## Request (user, 2026-12-07)

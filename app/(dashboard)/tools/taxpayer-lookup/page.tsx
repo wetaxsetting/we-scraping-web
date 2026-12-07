@@ -1,7 +1,13 @@
 "use client";
 
-import ComingSoon from "@/components/soon/ComingSoon";
+import { Suspense } from "react";
+
+import TaxpayerLookupPage from "@/components/tools/TaxpayerLookupPage";
 
 export default function Page() {
-    return <ComingSoon />;
+    return (
+        <Suspense>
+            <TaxpayerLookupPage />
+        </Suspense>
+    );
 }

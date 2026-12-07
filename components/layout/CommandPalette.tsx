@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CornerDownLeft, FileText, Globe, LogOut, Search } from "lucide-react";
+import { Building2, CornerDownLeft, FileText, Globe, LogOut, Search, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -18,12 +18,12 @@ import { cn } from "@/lib/utils";
 /** "g <key>" quick jumps (shown on the right of each page row, like Invoy). */
 const JUMP: Record<string, string> = { d: "/dashboard", i: "/invoices/purchase", b: "/invoices/sales", u: "/sources/upload", c: "/checks/invoices", r: "/checks/supplier-risk", t: "/tools/taxpayer-lookup", s: "/settings/general" };
 
-type Item = { id: string; group: "pages" | "invoices" | "mst" | "actions"; icon: ReactNode; title: string; hint?: string; key?: string; run: () => void };
+type Item = { id: string; group: "pages" | "invoices" | "partners" | "mst" | "actions"; icon: ReactNode; title: string; hint?: string; key?: string; run: () => void };
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
 
 /**
- * Ctrl+K / ⌘K global search (M01-F02): pages, invoices, MST, actions.
+ * Ctrl+K / ⌘K global search (M01-F02): pages, invoices, partners, MST, actions.
  * Also "g + letter" jumps anywhere outside inputs. Production: invoice/partner search → GET /api/v1/search?q=.
  */
 export default function CommandPalette() {
@@ -76,15 +76,19 @@ export default function CommandPalette() {
             ...LOCALE_OPTIONS.filter((l) => l.code !== locale).map((l) => ({ id: `l:${l.code}`, group: "actions" as const, icon: <Globe />, title: t("pal.lang", { l: l.label }), run: () => { setLocale(l.code); setOpen(false); } })),
             { id: "logout", group: "actions", icon: <LogOut />, title: t("header.logout"), hint: t("pal.logout_hint"), run: async () => { setOpen(false); await logout(); router.replace("/login"); } },
         ];
-        if (!f) return [...pages.filter((p) => ["/dashboard", "/invoices/purchase", "/checks/invoices", "/checks/supplier-risk", "/settings/general"].includes(p.id.slice(2))), ...actions];
+        if (!f) return [...pages.filter((p) => ["/dashboard", "/invoices/purchase", "/checks/invoices", "/checks/supplier-risk", "/tools/taxpayer-lookup", "/settings/general"].includes(p.id.slice(2))), ...actions];
         const hit = (s: string) => fold(s).includes(f);
         const mine = st.invoices.filter((i) => (i.direction === "purchase" ? i.buyerTaxId : i.sellerTaxId) === st.activeTaxId);
         const invs: Item[] = mine
             .filter((i) => hit(i.number) || String(Number(i.number)) === f || hit(partnerOf(i).name) || hit(partnerOf(i).taxId) || hit(`${fullSymbol(i)}`))
             .slice(0, 6)
             .map((i) => ({ id: `i:${i.id}`, group: "invoices", icon: <FileText />, title: `${fullSymbol(i)} · ${i.number} — ${partnerOf(i).name}`, hint: `${fmtDate(i.issueDate)} · ${fmtInvoiceMoney(i.total, i.currency)} · ${t(`dir.${i.direction}`)}`, run: () => go(`/invoices/${i.direction}/?open=${i.id}`) }));
+        const partners = Array.from(new Map(mine.map((i) => [partnerOf(i).taxId, partnerOf(i)])).values())
+            .filter((p) => hit(p.name) || hit(p.taxId))
+            .slice(0, 4)
+            .map((p) => ({ id: `pt:${p.taxId}`, group: "partners" as const, icon: <UserRound />, title: p.name, hint: `MST ${p.taxId} · ${t("pal.partner_hint")}`, run: () => go(`/tools/taxpayer-lookup?mst=${p.taxId}`) }));
         const msts = st.connections.filter((c) => hit(c.taxId) || hit(c.companyName)).map((c) => ({ id: `m:${c.taxId}`, group: "mst" as const, icon: <Building2 />, title: `${c.taxId} — ${c.companyName}`, hint: c.taxId === st.activeTaxId ? t("pal.mst_active") : t("pal.mst_switch"), run: () => { setActiveTaxId(c.taxId); setOpen(false); } }));
-        return [...pages.filter((p) => hit(p.title) || hit(p.hint ?? "")), ...invs, ...msts, ...actions.filter((a) => hit(a.title))];
+        return [...pages.filter((p) => hit(p.title) || hit(p.hint ?? "")), ...invs, ...partners, ...msts, ...actions.filter((a) => hit(a.title))];
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, q, locale]);
 
@@ -95,7 +99,7 @@ export default function CommandPalette() {
 
     if (!open || typeof document === "undefined") return null;
     let idx = -1;
-    const groups = (["pages", "invoices", "mst", "actions"] as const).map((g) => ({ g, rows: items.filter((i) => i.group === g) })).filter((x) => x.rows.length);
+    const groups = (["pages", "invoices", "partners", "mst", "actions"] as const).map((g) => ({ g, rows: items.filter((i) => i.group === g) })).filter((x) => x.rows.length);
     return createPortal(
         <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pt-[12vh]" onMouseDown={() => setOpen(false)}>
             <div className="w-full max-w-[560px] overflow-hidden rounded-xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
