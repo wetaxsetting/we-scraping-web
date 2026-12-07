@@ -181,7 +181,6 @@ export function BulkSyncPage() {
                     </tbody>
                 </table>
             </div>
-            <p className="text-wb-12 text-wb-ntrl-6">{t("bulk.note")}</p>
         </PageLayout>
     );
 }

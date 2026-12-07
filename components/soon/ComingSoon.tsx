@@ -1,18 +1,16 @@
 "use client";
 
-import { CalendarClock, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import PageHeader from "@/components/shared/PageHeader";
 import PageLayout from "@/components/shared/PageLayout";
-import { StatusPill } from "@/components/shared/StatusPill";
 import { useTranslation } from "@/lib/i18n";
 import { itemFor } from "@/lib/weinvoice/nav";
 
 /**
- * Placeholder for modules outside the MVP — shows what the module will do
- * (from the Function List) and in which phase, so the menu already reflects
- * the full product scope during the demo.
+ * "Sắp ra mắt" page for a module that is not available yet — shows what it will do. No phase or roadmap
+ * wording (docs/issues/weinvoice-roadmap-and-simulation-labels-cleanup-2026-12-07.md).
  */
 export default function ComingSoon() {
     const { t } = useTranslation();
@@ -22,9 +20,7 @@ export default function ComingSoon() {
     const Icon = item.icon;
     return (
         <PageLayout>
-            <PageHeader title={t(`nav.i.${item.key}`)}>
-                <StatusPill size="sm" variant="progress" label={t("soon.phase", { p: item.phase })} />
-            </PageHeader>
+            <PageHeader title={t(`nav.i.${item.key}`)} />
             <div className="flex max-w-[760px] flex-col gap-4 rounded-xl bg-wb-bg-card p-6 shadow-wb-card">
                 <div className="flex items-start gap-4">
                     <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand"><Icon className="size-6" /></span>
@@ -43,7 +39,6 @@ export default function ComingSoon() {
                         ))}
                     </ul>
                 )}
-                <p className="flex items-center gap-1.5 text-wb-12 text-wb-ntrl-6"><CalendarClock className="size-4" />{t("soon.note")}</p>
             </div>
         </PageLayout>
     );

@@ -72,16 +72,12 @@ export default function Sidebar({ open, onClose }: { open: boolean; onClose: () 
                                     >
                                         <Icon className={cn("size-[18px] shrink-0", on ? "text-brand" : "text-wb-ntrl-7")} />
                                         <span className={cn("min-w-0 flex-1 truncate text-wb-13 font-medium", on ? "text-brand" : "text-wb-ink")}>{t(`nav.i.${it.key}`)}</span>
-                                        {it.phase !== "MVP" && (
-                                            <span className="shrink-0 rounded-sm border border-wb-ntrl-4 bg-wb-ntrl-3 px-1 text-wb-10 font-medium text-black/60">{it.phase}</span>
-                                        )}
                                     </Link>
                                 );
                             })}
                         </div>
                     ))}
                 </div>
-                <div className="border-t border-wb-border-sidebar px-4 pt-2.5 text-wb-11 text-wb-ntrl-6">WeInvoice · UI Spec v1.0</div>
             </aside>
         </>
     );
