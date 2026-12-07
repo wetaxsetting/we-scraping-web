@@ -7,7 +7,6 @@ import { useRef, useState } from "react";
 
 import PageHeader from "@/components/shared/PageHeader";
 import PageLayout from "@/components/shared/PageLayout";
-import { TestDataPanel } from "@/components/upload/TestDataPanel";
 import { Button } from "@/components/ui/button";
 import { useDialog } from "@/components/shared/dialog";
 import { StatusPill } from "@/components/shared/StatusPill";
@@ -249,8 +248,6 @@ export default function UploadPage() {
     return (
         <PageLayout>
             <PageHeader title={t("nav.i.upload")} subtitle={t("up.subtitle")} />
-
-            <TestDataPanel />
 
             <div
                 onDragOver={(e) => {
