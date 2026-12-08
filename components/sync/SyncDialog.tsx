@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Circle, Loader2, RefreshCcw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Circle, Loader2, RefreshCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { currentMonth, fitSyncTo, syncRangeEnd } from "@/components/invoices/period";
@@ -19,7 +19,8 @@ import { syncResultNote } from "@/components/sync/syncMessage";
 
 /**
  * "Đồng bộ" — pull invoices from the GDT portal for a period.
- * Shows the real engine steps: login → captcha (auto-solved) → list by batch → XML per invoice.
+ * Shows the engine steps: login → list by batch → XML per invoice → done (UI Spec v1.4 H5: the portal captcha is
+ * part of the login step and never shown).
  */
 export default function SyncDialog({ open, onClose, defaultFrom, taxId }: { open: boolean; onClose: () => void; defaultFrom?: string; taxId?: string }) {
     const { t } = useTranslation();
@@ -71,29 +72,15 @@ export default function SyncDialog({ open, onClose, defaultFrom, taxId }: { open
     };
 
     const stepState = (s: SyncProgress["step"]) => {
-        const order = ["login", "captcha", "list", "xml", "done"];
+        const order = ["login", "list", "xml", "done"];
         if (!prog) return "todo";
-        const cur = order.indexOf(prog.step);
+        const cur = order.indexOf(prog.step === "captcha" ? "login" : prog.step);
         const me = order.indexOf(s);
         return cur > me ? "done" : cur === me ? (s === "done" ? "done" : "doing") : "todo";
     };
 
     const steps: { key: SyncProgress["step"]; label: string; detail?: React.ReactNode }[] = [
         { key: "login", label: t("sync.step.login"), detail: mst },
-        {
-            key: "captcha",
-            label: t("sync.step.captcha"),
-            detail: prog?.captcha && (
-                <span className="flex items-center gap-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={prog.captcha.src} alt="captcha" className="h-8 rounded border border-wb-ntrl-4" />
-                    <span className="font-mono text-wb-13 font-bold tracking-widest text-brand">{prog.captcha.code}</span>
-                    <span className="flex items-center gap-1 text-wb-12 text-wb-status-approved-text">
-                        <ShieldCheck className="size-3.5" /> {t("sync.captcha_auto")}
-                    </span>
-                </span>
-            ),
-        },
         { key: "list", label: t("sync.step.list"), detail: prog && prog.step !== "login" && prog.step !== "captcha" ? t("sync.listed", { n: prog.listed, m: prog.month ? `${prog.month.slice(5)}/${prog.month.slice(0, 4)}` : "", b: prog.batch ?? "" }) : undefined },
         { key: "xml", label: t("sync.step.xml"), detail: prog && (prog.step === "xml" || prog.step === "done") ? `${prog.xmlDone}/${prog.xmlTotal}` : undefined },
         { key: "done", label: t("sync.step.done") },

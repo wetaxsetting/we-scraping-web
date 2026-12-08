@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, KeyRound, Loader2, Pencil, Plus, RefreshCcw, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, Pencil, Plus, RefreshCcw, Trash2, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
@@ -13,12 +13,12 @@ import { useDialog } from "@/components/shared/dialog";
 import { Modal } from "@/components/shared/Modal";
 import { StatusPill } from "@/components/shared/StatusPill";
 import { DATA_SOURCE } from "@/lib/api/weinvoice/source";
-import { addConnection, apiErrorText, changePassword, getCompanyMeta, getQuotaMax, makeCaptcha, removeConnection, setActiveTaxId, updateConnection, type ConnectError } from "@/lib/api/weinvoice/sync";
+import { addConnection, apiErrorText, changePassword, getCompanyMeta, getQuotaMax, removeConnection, setActiveTaxId, updateConnection, type ConnectError } from "@/lib/api/weinvoice/sync";
 import { fmtDateTime } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
 import type { GdtConnection } from "@/lib/weinvoice/types";
-import { cn, sleep } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 /** Nguồn → Kết nối CQT: manage tax IDs connected to hoadondientu.gdt.gov.vn. */
 export default function ConnectionsPage() {
@@ -129,15 +129,6 @@ export default function ConnectionsPage() {
                 </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-3">
-                {[1, 2, 3].map((i) => (
-                    <div key={i} className="rounded-lg bg-wb-bg-card p-4 shadow-wb-card">
-                        <p className="text-wb-13 font-semibold text-wb-ink">{t(`conn.info${i}_title`)}</p>
-                        <p className="mt-1 text-wb-12 leading-5 text-wb-ntrl-6">{t(`conn.info${i}`)}</p>
-                    </div>
-                ))}
-            </div>
-
             <AddDialog key={addKey} open={addOpen} onClose={() => setAddOpen(false)} />
             <PasswordDialog key={`pw-${pwFor?.taxId ?? ""}`} conn={pwFor} onClose={() => setPwFor(null)} />
             <LabelDialog key={`label-${labelFor?.taxId ?? ""}`} conn={labelFor} onClose={() => setLabelFor(null)} />
@@ -175,7 +166,7 @@ export function splitGdtLogin(taxIdInput: string, loginInput: string): { taxId: 
     return { taxId, username: username === taxId ? "" : username };
 }
 
-/** Add MST — login to GDT; captcha is solved automatically (Invoy "Tự điền captcha"). */
+/** Add MST — login to GDT (the engine handles the portal captcha server-side; UI Spec v1.4 D2: no captcha shown). */
 function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { t } = useTranslation();
     const { toast } = useDialog();
@@ -183,9 +174,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     const [login, setLogin] = useState("");
     const [pw, setPw] = useState("");
     const [label, setLabel] = useState("");
-    const [phase, setPhase] = useState<"form" | "captcha" | "login" | "ok" | "fail">("form");
-    const [captcha, setCaptcha] = useState<{ code: string; src: string } | null>(null);
-    const [typed, setTyped] = useState("");
+    const [phase, setPhase] = useState<"form" | "login" | "ok" | "fail">("form");
     const [error, setError] = useState<ConnectError | "invalid_username" | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | undefined>();
     const [engineStep, setEngineStep] = useState<string | null>(null);
@@ -201,8 +190,6 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         setTaxId(ids.taxId);
         setLogin(ids.username);
         if (DATA_SOURCE === "api") {
-            // The engine solves the GDT captcha server-side: show its real step, never a simulated captcha.
-            setCaptcha(null);
             setEngineStep(null);
             setPhase("login");
             const res = await addConnection({ taxId: ids.taxId, username: ids.username, password: pw, label: label.trim() }, setEngineStep);
@@ -218,15 +205,6 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             }
             return;
         }
-        const cap = makeCaptcha();
-        setCaptcha(cap);
-        setPhase("captcha");
-        setTyped("");
-        for (let i = 1; i <= cap.code.length; i++) {
-            await sleep(260);
-            setTyped(cap.code.slice(0, i));
-        }
-        await sleep(300);
         setPhase("login");
         const res = await addConnection({ taxId: ids.taxId, username: ids.username, password: pw, label: label.trim() });
         setPw(""); // the GDT password is never kept in the browser after the attempt (§3.10)
@@ -240,7 +218,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         }
     };
 
-    const busy = phase === "captcha" || phase === "login";
+    const busy = phase === "login";
     return (
         <Modal
             open={open}
@@ -274,27 +252,9 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                     <Input label={t("conn.f.login")} value={login} onChange={(e) => setLogin(e.target.value)} placeholder={taxId.trim() || "0109999003-U002"} hint={t("conn.f.login_hint")} disabled={busy} error={error === "invalid_username" ? t("conn.err.invalid_username") : undefined} autoComplete="off" data-testid="conn-add-login" />
                     <Input label={t("conn.f.password")} type="password" value={pw} onChange={(e) => setPw(e.target.value)} hint={t("conn.f.password_hint")} disabled={busy} />
                     <Input label={t("conn.f.label")} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.f.label_ph")} disabled={busy} />
-                    {(phase === "captcha" || phase === "login" || phase === "fail") && captcha && (
-                        <div className="rounded-lg bg-wb-bg-sidebar p-3">
-                            <p className="mb-2 text-wb-12 font-medium uppercase text-wb-ntrl-6">{t("conn.captcha")}</p>
-                            <div className="flex items-center gap-3">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={captcha.src} alt="captcha" className="h-11 rounded border border-wb-ntrl-4" />
-                                <input readOnly value={typed} className="h-10 w-28 rounded-md bg-white px-3 font-mono text-wb-16 font-bold tracking-widest text-brand shadow-wb-outline" />
-                                <span className="flex items-center gap-1 text-wb-12 font-medium text-wb-status-approved-text">
-                                    <ShieldCheck className="size-4" /> {t("sync.captcha_auto")}
-                                </span>
-                            </div>
-                            {phase === "login" && (
-                                <p className="mt-2 flex items-center gap-2 text-wb-13 text-wb-ntrl-7">
-                                    <Loader2 className="size-4 wb-spin text-brand" /> {t("conn.logging_in")}
-                                </p>
-                            )}
-                        </div>
-                    )}
-                    {phase === "login" && !captcha && (
+                    {phase === "login" && (
                         <p className="flex items-center gap-2 rounded-lg bg-wb-bg-sidebar p-3 text-wb-13 text-wb-ntrl-7">
-                            <Loader2 className="size-4 wb-spin text-brand" /> {engineStep === "login" || engineStep === "captcha" ? t(`sync.step.${engineStep}`) : t("conn.logging_in")}
+                            <Loader2 className="size-4 wb-spin text-brand" /> {engineStep === "login" || engineStep === "captcha" ? t("sync.step.login") : t("conn.logging_in")}
                         </p>
                     )}
                     {phase === "fail" && error && error !== "invalid_tax_id" && error !== "invalid_username" && error !== "exists" && (error !== "api" || errorMsg) && (

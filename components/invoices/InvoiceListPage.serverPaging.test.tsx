@@ -42,10 +42,10 @@ const serve = (cfg: Call) => {
     if (cfg.url === "/api/v1/weinvoice/invoices") {
         const page = Number(cfg.params?.page ?? 0);
         return ok({
-            rows: [row(page * 20 + 1), row(page * 20 + 2)],
+            rows: [row(page * 15 + 1), row(page * 15 + 2)],
             total_count: 851,
             page,
-            size: 20,
+            size: 15,
             kpis: { count: 851, pre_tax: 0, tax: 0, total: 0, missing_xml: 0, no_code_missing_xml: 226, missing_xml_all: 226, missing_pdf: 229, period_sales_count: 246, period_purchase_count: 846 },
             incomplete_periods: [],
         });
@@ -75,14 +75,18 @@ describe("InvoiceListPage (api) — server paging", () => {
         );
 
         expect(await screen.findByText("NCC 1")).toBeInTheDocument();
-        expect(listCalls()[0].params).toMatchObject({ company_mst: MST, direction: "purchase", page: 0, size: 20, sort_field: "issueDate", sort_direction: "desc" });
+        expect(listCalls()[0].params).toMatchObject({ company_mst: MST, direction: "purchase", page: 0, size: 15, sort_field: "issueDate", sort_direction: "desc" });
+        // UI Spec v1.4 §3.26: the KPI cards are hidden until "Dashboard" is pressed
+        expect(screen.queryByTestId("kpi-cards")).toBeNull();
+        fireEvent.click(screen.getByTestId("kpi-toggle"));
+        expect(window.localStorage.getItem("weinvoice.inv.kpi")).toBe("true");
         expect(screen.getByText("226")).toBeInTheDocument(); // card "Thiếu XML" from the server
         expect(screen.getByText(/Thiếu PDF: 229/)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-        expect(await screen.findByText("NCC 21")).toBeInTheDocument();
+        expect(await screen.findByText("NCC 16")).toBeInTheDocument();
         await waitFor(() => expect(listCalls().some((c) => c.params?.page === 1)).toBe(true));
-        expect(listCalls().every((c) => Number(c.params?.size) === 20)).toBe(true); // never the 200-row year loader
+        expect(listCalls().every((c) => Number(c.params?.size) === 15)).toBe(true); // never the 200-row year loader
     });
 
     it("hydrate() no longer downloads the year of invoices", async () => {

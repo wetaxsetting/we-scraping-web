@@ -187,7 +187,6 @@ export default function ProvidersPage() {
                     </table>
                 </div>
             </div>
-            <p className="text-wb-12 text-wb-ntrl-6">{t("prov.note")}</p>
         </PageLayout>
     );
 }

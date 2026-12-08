@@ -26,7 +26,6 @@ export function MailboxSummary() {
             <div className="flex items-center gap-2">
                 <Mail className="size-5 text-brand" />
                 <p className="text-wb-14 font-semibold">{t("mbx.title")}</p>
-                <span className="ml-auto text-wb-12 text-wb-ntrl-6">Gmail · Outlook · IMAP</span>
             </div>
             {boxes.length === 0 ? (
                 <p className="text-wb-12 leading-5 text-wb-ntrl-6">{t("mbx.sum_none")}</p>

@@ -127,7 +127,6 @@ export default function SubAccountsPage() {
                             </table>
                         </div>
                     )}
-                    <p className="text-wb-12 text-wb-ntrl-6">{t("sub.note")}</p>
                     </>
                 )}
             </div>

@@ -114,7 +114,7 @@ export function BulkSyncPage() {
             setStateMap((m) => ({ ...m, [c.taxId]: { state: "running", detail: t("sync.step.login") } }));
             try {
                 const run = await runSync({ taxId: c.taxId, direction: "both", fromMonth: from <= to ? from : to, toMonth: from <= to ? to : from, trigger: "bulk" }, (p) => {
-                    const detail = p.step === "xml" ? `${t("sync.step.xml")} ${p.xmlDone}/${p.xmlTotal}` : p.step === "list" ? t("sync.listed", { n: p.listed, m: p.month ? fmtMonth(p.month) : "", b: p.batch ?? "" }) : t(`sync.step.${p.step}`);
+                    const detail = p.step === "xml" ? `${t("sync.step.xml")} ${p.xmlDone}/${p.xmlTotal}` : p.step === "list" ? t("sync.listed", { n: p.listed, m: p.month ? fmtMonth(p.month) : "", b: p.batch ?? "" }) : t(`sync.step.${p.step === "captcha" ? "login" : p.step}`); // v1.4 H5: captcha is part of login
                     setStateMap((m) => ({ ...m, [c.taxId]: { state: "running", detail } }));
                 });
                 total += run.newCount;

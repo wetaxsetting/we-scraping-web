@@ -5,7 +5,7 @@
  * listing / import files come from the server (`lib/api/weinvoice/journal.ts`). The company's chart of accounts
  * (`ledger.ts`) decides which accounts are postable — there is no regime selector.
  */
-import { AlertTriangle, BookOpen, CheckSquare, ChevronDown, Copy, Download, FileSpreadsheet, Info, Lock, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Square, Trash2, Unlock, Zap } from "lucide-react";
+import { AlertTriangle, BookOpen, Eye, EyeOff, CheckSquare, ChevronDown, Copy, Download, FileSpreadsheet, Info, Lock, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Square, Trash2, Unlock, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { guarded } from "@/components/catalog/shared";
@@ -65,7 +65,10 @@ import { useStore } from "@/lib/api/weinvoice/store";
 import { fmtDate, fmtInvoiceAmount, fmtMoney, fmtPrice, fmtQty, fmtRate } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
 import type { Direction, InvoiceStatus } from "@/lib/weinvoice/types";
-import { cn } from "@/lib/utils";
+import { cn, storage } from "@/lib/utils";
+
+/** Browser key for the Dashboard (KPI strip) toggle — UI Spec v1.4 §3.26. */
+const JN_KPI_KEY = "weinvoice.jn.kpi";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 const fmtFcy = (v: number, cur: string) => fmtInvoiceAmount(v, cur);
@@ -207,6 +210,16 @@ export default function JournalPage() {
     const [withExported, setWithExported] = useState(false);
     const [fmt, setFmt] = useState<ImportFmt>("generic");
     const [rulesOpen, setRulesOpen] = useState(false);
+    /** Dashboard (KPI strip) — hidden by default, remembered in the browser (UI Spec v1.4 F2). */
+    const [showKpi, setShowKpi] = useState(false);
+    useEffect(() => {
+        if (storage.get<boolean>(JN_KPI_KEY, false)) setShowKpi(true);
+    }, []);
+    const toggleKpi = () =>
+        setShowKpi((v) => {
+            storage.set(JN_KPI_KEY, !v);
+            return !v;
+        });
     const [q, setQ] = useState("");
     const [kindF, setKindF] = useState<"all" | CaseKey>("all");
     const [statusF, setStatusF] = useState<StatusF>("all");
@@ -495,7 +508,8 @@ export default function JournalPage() {
                     </div>
                 )}
 
-                {/* KPI */}
+                {/* KPI — part of "Dashboard", hidden by default (v1.4 F2) */}
+                {showKpi && (
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-white p-4 shadow-wb-card sm:grid-cols-4 lg:grid-cols-7" data-testid="jn-kpi">
                     <Kpi label={t("jn.k.inv")} value={String(kpi.inv)} />
                     <Kpi label={t("jn.k.debit")} value={fmtMoney(kpi.debit)} />
@@ -505,6 +519,7 @@ export default function JournalPage() {
                     <Kpi label={t("jn.k.check")} value={String(kpi.check)} tone={kpi.check ? "warn" : undefined} hint={t("jn.k.check_hint")} />
                     <Kpi label={t("jn.k.edited")} value={String(res.editedSides)} />
                 </div>
+                )}
 
                 {/* approve + export bar */}
                 <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-4 py-3 shadow-wb-card">
@@ -682,22 +697,19 @@ export default function JournalPage() {
     return (
         <PageLayout>
             <div className="mx-auto flex w-full max-w-[1560px] flex-col gap-4 py-6">
-                <div>
-                    <h1 className="flex items-center gap-2 text-wb-22 font-bold tracking-wb-tight text-wb-dark">
-                        <BookOpen className="size-6 text-wb-ntrl-7" />
-                        {t("jn.title")}
-                    </h1>
-                    <p className="mt-1 text-wb-13 text-wb-ntrl-6">{t("jn.subtitle")}</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                        {[1, 2, 3].map((i) => (
-                            <span key={i} className="rounded-md bg-wb-bg-sidebar px-2.5 py-1 text-wb-12 font-medium text-wb-ntrl-7">{t(`jn.step${i}`)}</span>
-                        ))}
+                {/* v1.4 F1: title + description + Dashboard (no 3-step strip, no yellow box) */}
+                <div className="flex flex-wrap items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                        <h1 className="flex items-center gap-2 text-wb-22 font-bold tracking-wb-tight text-wb-dark">
+                            <BookOpen className="size-6 text-wb-ntrl-7" />
+                            {t("jn.title")}
+                        </h1>
+                        <p className="mt-1 text-wb-13 text-wb-ntrl-6">{t("jn.subtitle")}</p>
                     </div>
+                    <Button size="md" variant="neutral" icon={showKpi ? <EyeOff /> : <Eye />} onClick={toggleKpi} data-testid="jn-kpi-toggle" aria-pressed={showKpi}>
+                        {t("inv.dashboard")}
+                    </Button>
                 </div>
-                <p className="flex items-start gap-2 rounded-lg bg-wb-warn-bg px-4 py-3 text-wb-13 text-wb-warn-text ring-1 ring-wb-warn-border">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                    <span>{t("jn.warn")}</span>
-                </p>
 
                 {/* period */}
                 <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-4 shadow-wb-card">

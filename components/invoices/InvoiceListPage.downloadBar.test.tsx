@@ -93,10 +93,12 @@ beforeEach(() => {
     resetState();
 });
 
-describe("InvoiceListPage — v1.1 download bar", () => {
+describe("InvoiceListPage — download bar (v1.1, v1.4 layout)", () => {
     it("moves the downloads out of the header into the bar, with whole-list counts", async () => {
         const bar = await renderPage();
-        expect(within(bar).getByText("Tick checkbox để chọn hoá đơn cụ thể, hoặc dùng nút bên phải để tải toàn bộ.")).toBeInTheDocument();
+        // v1.4 E2: no hint line; the bar shares the row with the period picker
+        expect(within(bar).queryByText(/Tick checkbox/)).toBeNull();
+        expect(within(bar.parentElement as HTMLElement).getByRole("button", { name: "Quý 1" })).toBeInTheDocument();
         expect(within(bar).getByRole("button", { name: /Tải PDF \(2\)/ })).toBeInTheDocument();
         expect(within(bar).getByRole("button", { name: /Excel \(2\)/ })).toBeInTheDocument();
         expect(within(bar).getByRole("button", { name: /Bảng kê gốc \(CQT\)/ })).toBeInTheDocument();
@@ -110,8 +112,8 @@ describe("InvoiceListPage — v1.1 download bar", () => {
         const bar = await renderPage();
         const rowEl = screen.getByText("NCC 2").closest("tr") as HTMLElement;
         fireEvent.click(within(rowEl).getByRole("checkbox"));
-        expect(await within(bar).findByText("Đã chọn 1 hoá đơn — các nút bên phải áp dụng cho hoá đơn đã chọn.")).toBeInTheDocument();
-        expect(within(bar).getByRole("button", { name: /Gắn tag \(1\)/ })).toBeInTheDocument();
+        expect(await within(bar).findByRole("button", { name: /Gắn tag \(1\)/ })).toBeInTheDocument();
+        expect(screen.getByText("Đã chọn 1 hoá đơn")).toBeInTheDocument(); // v1.4 E5: the selection row shows only when ticked
         expect(within(bar).getByRole("button", { name: /Tải XML đã chọn \(1\)/ })).toBeInTheDocument();
 
         fireEvent.click(within(bar).getByRole("button", { name: /Excel \(1\)/ }));
@@ -143,7 +145,7 @@ describe("InvoiceListPage — v1.1 download bar", () => {
         const bar = await renderPage();
         fireEvent.click(within(bar).getByRole("button", { name: /Excel \(2\)/ }));
         const ask = await screen.findByTestId("excel-ask");
-        expect(within(ask).getByText(/1 hoá đơn có XML ở Cục Thuế nhưng chưa tải về WeInvoice/)).toBeInTheDocument();
+        expect(within(ask).getByText(/1 hoá đơn chưa tải XML/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Đồng bộ + xuất đầy đủ" })).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "Xuất ngay (thiếu 1 HĐ)" }));
         await waitFor(() => expect(callTo("/invoices/export/excel")).toHaveLength(1));

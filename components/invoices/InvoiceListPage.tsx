@@ -8,6 +8,7 @@ import {
     Ban,
     Download,
     Eye,
+    EyeOff,
     FileArchive,
     FileCode2,
     FileSpreadsheet,
@@ -30,7 +31,7 @@ import { Modal } from "@/components/shared/Modal";
 import { DateRangePicker } from "@/components/invoices/DateRangePicker";
 import { InvoiceTotals } from "@/components/invoices/InvoiceTotals";
 import { ItemsCell } from "@/components/invoices/ItemsCell";
-import { CURRENT_YEAR, currentMonthKey, periodRange, rangeKey, type PeriodKey } from "@/components/invoices/period";
+import { currentMonthKey, periodRange, rangeKey, type PeriodKey } from "@/components/invoices/period";
 import TagMenu from "@/components/invoices/TagMenu";
 import SyncDialog from "@/components/sync/SyncDialog";
 import PageHeader from "@/components/shared/PageHeader";
@@ -38,7 +39,6 @@ import PageLayout from "@/components/shared/PageLayout";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Pagination from "@/components/shared/Pagination";
 import SearchInput from "@/components/shared/SearchInput";
-import { MonthPicker } from "@/components/shared/MonthPicker";
 import { Select } from "@/components/shared/Select";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/shared/IconButton";
@@ -80,11 +80,15 @@ import { useTranslation } from "@/lib/i18n";
 import { DATA_SOURCE } from "@/lib/api/weinvoice/source";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { fullSymbol, hasFile, isCashRegister, isNoCode, type Direction, type Invoice, type InvoiceStatus } from "@/lib/weinvoice/types";
-import { cn } from "@/lib/utils";
+import { cn, storage } from "@/lib/utils";
 
 /** mock: the store IS the data (re-filter on every change); api: the server is (re-ask on listVersion). */
 const IS_MOCK = DATA_SOURCE !== "api";
 const EMPTY_KPIS: InvoiceKpis = { count: 0, preTax: 0, tax: 0, total: 0, missingXml: 0, missingPdf: 0, salesCount: 0, purchaseCount: 0, salesTotal: 0, purchaseTotal: 0, fee: 0, byCurrency: [] };
+/** UI Spec v1.4 §3.26: 15 invoices per page by default. */
+const INVOICE_PAGE_SIZES = [15, 20, 50, 100] as const;
+/** Browser key for the Dashboard (KPI cards) toggle. */
+const KPI_KEY = "weinvoice.inv.kpi";
 
 const STATUS_VARIANT: Record<InvoiceStatus, PillVariant> = {
     original: "success",
@@ -199,7 +203,17 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
     const [exclude, setExclude] = useState<string[]>([]);
     const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "issueDate", dir: "desc" });
     const [page, setPage] = useState(1);
-    const [size, setSize] = useState(20);
+    const [size, setSize] = useState(15); // UI Spec v1.4 §3.26: 15 invoices / page
+    /** Dashboard (4 KPI cards) — hidden by default, choice remembered in the browser (UI Spec v1.4 §3.26). */
+    const [showKpi, setShowKpi] = useState(false);
+    useEffect(() => {
+        if (storage.get<boolean>(KPI_KEY, false)) setShowKpi(true);
+    }, []);
+    const toggleKpi = () =>
+        setShowKpi((v) => {
+            storage.set(KPI_KEY, !v);
+            return !v;
+        });
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const view = useViewSetting<ColKey>("invoices", DEFAULT_VIEW);
 
@@ -474,18 +488,19 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
 
     return (
         <PageLayout>
-            {/* v1.1: the page header keeps only "Đồng bộ"; downloads moved to the bar above the table. */}
-            <PageHeader title={title} subtitle={t("inv.subtitle", { mst: activeTaxId })}>
+            {/* v1.4: no subtitle; header = Dashboard toggle + Đồng bộ. */}
+            <PageHeader title={title}>
+                <Button size="md" variant="neutral" icon={showKpi ? <EyeOff /> : <Eye />} onClick={toggleKpi} data-testid="kpi-toggle" aria-pressed={showKpi}>
+                    {t("inv.dashboard")}
+                </Button>
                 <Button size="md" variant="primary" icon={<RefreshCcw />} onClick={() => setSyncOpen(true)}>
                     {t("inv.sync")}
                 </Button>
             </PageHeader>
 
-            {/* Period: range picker (v1.2 B1) + quick picks; the "from – to" text line is gone (the picker shows the range) */}
+            {/* Period (v1.4 E3): range picker + Năm nay · Năm trước · Quý 1–4; the download bar sits on the same row (E2). */}
             <div className="flex flex-wrap items-center gap-2">
                 <DateRangePicker from={range.from} to={range.to} onApply={(f, e) => setPeriod(rangeKey(f, e))} />
-                <span className="mx-1 h-6 w-px bg-wb-border-sidebar" />
-                <span className="text-wb-12 font-medium text-wb-ntrl-6">{t("inv.quick_period")}</span>
                 <div className="flex flex-wrap items-center rounded-md bg-white p-0.5 shadow-wb-outline">
                     {periodChips.map((p) => (
                         <button
@@ -497,21 +512,46 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
                             )}
                         >
                             {t(`period.${p}`)}
-                            {p.startsWith("q") && <span className={cn("ml-1", period === p ? "text-white/70" : "text-wb-ntrl-5")}>/{CURRENT_YEAR}</span>}
                         </button>
                     ))}
                 </div>
-                <MonthPicker
-                    value={period.startsWith("m") ? period.slice(1) : ""}
-                    width={150}
-                    highlight={period.startsWith("m")}
-                    placeholder={t("period.month")}
-                    onChange={(m) => setPeriod(`m${m}`)}
-                />
+                {/* Download bar: Cột · Gắn tag (n) · Tải PDF (n) ▾ · Excel (n) · Bảng kê gốc (CQT) · Tải XML.
+                    Nothing ticked → the buttons act on the whole filtered list; ticked → on the selection (§3.6). */}
+                <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="dl-toolbar">
+                    <ViewSettingButton
+                        cols={view.cols}
+                        defaults={DEFAULT_VIEW}
+                        locked={["partner"]}
+                        label={(k) => t(`inv.col.${k}`)}
+                        onSave={view.save}
+                        onReset={view.reset}
+                    />
+                    {selected.size > 0 && (
+                        <TagMenu
+                            ids={Array.from(selected)}
+                            trigger={(toggle) => (
+                                <Button size="wb-sm" variant="danger" icon={<TagIcon />} onClick={toggle}>
+                                    {t("inv.tag_n", { n: selected.size })}
+                                </Button>
+                            )}
+                        />
+                    )}
+                    <PdfDownloadMenu count={targetCount} disabled={!targetCount} onPick={(mode) => void doPdf(mode)} />
+                    <Button size="wb-sm" variant="neutral" icon={<FileSpreadsheet />} onClick={doExcel} disabled={!targetCount} title={t("inv.excel_tip")}>
+                        {t("inv.excel")} ({targetCount})
+                    </Button>
+                    <Button size="wb-sm" variant="neutral" icon={<Download />} onClick={() => void doCqtList()} disabled={!targetCount} title={t("inv.cqt_list_tip")}>
+                        {t("inv.cqt_list")}
+                    </Button>
+                    <Button size="wb-sm" variant="neutral" icon={<FileArchive />} onClick={doDownload} disabled={!targetCount}>
+                        {selected.size ? t("inv.xml_selected", { n: targetCount }) : t("inv.xml_all", { n: targetCount })}
+                    </Button>
+                </div>
             </div>
 
-            {/* KPI summary cards (WeCMS summary-card look) */}
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {/* KPI summary cards — hidden by default, "Dashboard" shows them (v1.4 E1) */}
+            {showKpi && (
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" data-testid="kpi-cards">
                 <Kpi label={t("inv.kpi.count")} value={fmtMoney(kpis.count)} sub={t("inv.kpi.count_sub", { s: kpis.salesCount, p: kpis.purchaseCount })} />
                 <Kpi label={t("inv.kpi.pretax")} value={fmtCompact(kpis.preTax, locale)} sub={`${fmtMoney(kpis.preTax)} VND`} />
                 <Kpi label={t("inv.kpi.tax")} value={fmtCompact(kpis.tax, locale)} sub={`${fmtMoney(kpis.tax)} VND`} />
@@ -524,6 +564,7 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
                     actionLabel={kpis.missingXml ? t("inv.kpi.health_action") : undefined}
                 />
             </div>
+            )}
 
             {incomplete.length > 0 && (
                 <div className="flex flex-wrap items-start gap-3 rounded-lg border border-wb-warn-border/60 bg-wb-warn-bg px-4 py-3">
@@ -662,42 +703,6 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
                 </div>
             )}
 
-            {/* Download bar (UI Spec v1.1): hint · Cột · Gắn tag (n) · Tải PDF (n) ▾ · Excel (n) · Bảng kê gốc (CQT) · Tải XML.
-                Nothing ticked → the buttons act on the whole filtered list; ticked → on the selection (§3.6). */}
-            <div className="flex flex-wrap items-center gap-2" data-testid="dl-toolbar">
-                <p className="min-w-[200px] flex-1 truncate text-wb-13 text-wb-ntrl-6" title={selected.size ? t("inv.tb_selected", { n: selected.size }) : t("inv.tb_hint")}>
-                    {selected.size ? t("inv.tb_selected", { n: selected.size }) : t("inv.tb_hint")}
-                </p>
-                <ViewSettingButton
-                    cols={view.cols}
-                    defaults={DEFAULT_VIEW}
-                    locked={["partner"]}
-                    label={(k) => t(`inv.col.${k}`)}
-                    onSave={view.save}
-                    onReset={view.reset}
-                />
-                {selected.size > 0 && (
-                    <TagMenu
-                        ids={Array.from(selected)}
-                        trigger={(toggle) => (
-                            <Button size="wb-sm" variant="danger" icon={<TagIcon />} onClick={toggle}>
-                                {t("inv.tag_n", { n: selected.size })}
-                            </Button>
-                        )}
-                    />
-                )}
-                <PdfDownloadMenu count={targetCount} disabled={!targetCount} onPick={(mode) => void doPdf(mode)} />
-                <Button size="wb-sm" variant="neutral" icon={<FileSpreadsheet />} onClick={doExcel} disabled={!targetCount} title={t("inv.excel_tip")}>
-                    {t("inv.excel")} ({targetCount})
-                </Button>
-                <Button size="wb-sm" variant="neutral" icon={<Download />} onClick={() => void doCqtList()} disabled={!targetCount} title={t("inv.cqt_list_tip")}>
-                    {t("inv.cqt_list")}
-                </Button>
-                <Button size="wb-sm" variant="neutral" icon={<FileArchive />} onClick={doDownload} disabled={!targetCount}>
-                    {selected.size ? t("inv.xml_selected", { n: targetCount }) : t("inv.xml_all", { n: targetCount })}
-                </Button>
-            </div>
-
             {/* Table */}
             <div className="flex min-h-[360px] flex-1 flex-col overflow-hidden rounded-lg shadow-wb-card">
                 <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
@@ -782,7 +787,7 @@ export default function InvoiceListPage({ direction }: { direction: Direction })
                 {/* v1.2 B9: totals per currency (+ VND total row) — same layout for purchase and sales */}
                 {totalCount > 0 && <InvoiceTotals kpis={kpis} count={totalCount} />}
             </div>
-            <Pagination page={page} pageSize={size} pageCount={Math.max(1, Math.ceil(totalCount / size))} totalLabel={t("common.showing", { from: totalCount === 0 ? 0 : (page - 1) * size + 1, to: Math.min(totalCount, page * size), total: totalCount })} onPageChange={setPage} onPageSizeChange={(s) => { setSize(s); setPage(1); }} />
+            <Pagination page={page} pageSize={size} pageCount={Math.max(1, Math.ceil(totalCount / size))} totalLabel={t("common.showing", { from: totalCount === 0 ? 0 : (page - 1) * size + 1, to: Math.min(totalCount, page * size), total: totalCount })} pageSizeOptions={INVOICE_PAGE_SIZES} onPageChange={setPage} onPageSizeChange={(s) => { setSize(s); setPage(1); }} />
 
             <InvoiceDetailModal
                 id={detailId}

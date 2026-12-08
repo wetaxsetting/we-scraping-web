@@ -464,7 +464,7 @@ function MicrosoftPanel({ taxId, reauth, onDone }: { taxId: string; reauth: Mail
                                 onDone();
                             }}
                         >
-                            {t("mail.allow_demo")}
+                            {t("mail.allow")}
                         </Button>
                     </>
                 }
@@ -477,7 +477,6 @@ function MicrosoftPanel({ taxId, reauth, onDone }: { taxId: string; reauth: Mail
                     <li>{t("mbx.ms_scope")}</li>
                     <li>{t("mail.scope2")}</li>
                 </ul>
-                <p className="mt-3 rounded-md bg-wb-warn-bg px-3 py-2 text-wb-12 text-wb-warn-text">{t("mail.oauth_note")}</p>
             </Modal>
         </PanelCard>
     );

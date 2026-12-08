@@ -83,14 +83,8 @@ export default function TaxpayerLookupPage() {
                     <h1 className="text-wb-22 font-bold tracking-wb-tight text-wb-dark">{t("tp.title")}</h1>
                     <p className="text-wb-13 text-wb-ntrl-6">{t("tp.subtitle")}</p>
                 </div>
-                <div className="rounded-lg bg-brand-softer px-4 py-3 text-wb-13 text-wb-ntrl-8">
-                    <p className="mb-1 font-semibold text-brand">{t("tp.real_title")}</p>
-                    <ol className="list-decimal space-y-0.5 pl-5 text-wb-12">
-                        <li>{t("tp.real_1")}</li>
-                        <li>{t("tp.real_2")}</li>
-                        <li>{t("tp.real_3")}</li>
-                    </ol>
-                </div>
+                {/* v1.4 G9: the 3-step guide is one line */}
+                <p className="rounded-lg bg-brand-softer px-4 py-2.5 text-wb-13 text-wb-ntrl-8">{t("tp.real_short")}</p>
                 <div className="rounded-lg bg-white p-4 shadow-wb-card">
                     <p className="mb-1.5 text-wb-13 font-semibold text-wb-ntrl-8">{t("tp.input")}</p>
                     <textarea
@@ -294,7 +288,6 @@ function RecordDialog({ rec, onClose, onSaved, onOpenGdt }: { rec: TaxpayerRecor
                     </>
                 )}
                 {err && <p className="rounded-md bg-wb-status-rejected-bg px-3 py-2 text-wb-12 text-wb-status-rejected-text">{err}</p>}
-                <p className="text-wb-11 text-wb-ntrl-6">{t("tp.rec_note")}</p>
             </div>
         </Modal>
     );

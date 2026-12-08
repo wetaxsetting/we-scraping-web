@@ -1,24 +1,21 @@
 "use client";
 
-import { AtSign, CheckCircle2, Copy, MailPlus, Paperclip } from "lucide-react";
+import { AtSign, CheckCircle2, Copy, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import PageHeader from "@/components/shared/PageHeader";
 import PageLayout from "@/components/shared/PageLayout";
-import { Button } from "@/components/ui/button";
-import { useDialog } from "@/components/shared/dialog";
 import { MailboxSummary } from "@/components/upload/MailboxSummary";
 import { StatusPill } from "@/components/shared/StatusPill";
 import type { StatusPillVariant as PillVariant } from "@/components/shared/StatusPill";
-import { getEmailAddress, mockEmailAddress, simulateIncomingEmail, type EmailMessageRow, type EmailResult } from "@/lib/api/weinvoice/mailbox";
+import { getEmailAddress, mockEmailAddress, type EmailMessageRow, type EmailResult } from "@/lib/api/weinvoice/mailbox";
 import { DATA_SOURCE } from "@/lib/api/weinvoice/source";
 import { fmtDateTime } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { getInvoice } from "@/lib/api/weinvoice/invoices";
 import type { EmailMessage } from "@/lib/weinvoice/types";
-import { sleep } from "@/lib/utils";
 
 const V: Record<EmailMessage["result"] | EmailResult, PillVariant> = { matched: "progress", new: "success", duplicate: "neutral", no_invoice: "warning", unmatched: "pending", error: "failed" };
 
@@ -32,11 +29,9 @@ const resultOf = (m: EmailMessage): EmailMessage["result"] | EmailResult => (m a
  */
 export default function EmailPage() {
     const { t } = useTranslation();
-    const { toast } = useDialog();
     const activeTaxId = useStore((s) => s.activeTaxId);
     const emails = useStore((s) => s.emails);
     useStore((s) => s.invoices); // re-render when an email import adds / merges an invoice
-    const [simulating, setSimulating] = useState(false);
     const [copied, setCopied] = useState(false);
     // api mode: the address comes from GET /email/address (per MST); mock: the prototype's address.
     // `configured: false` → the server has no mail domain yet: say so instead of showing "—".
@@ -56,36 +51,15 @@ export default function EmailPage() {
     const address = DATA_SOURCE === "api" ? (current?.address ?? "") : mockEmailAddress(activeTaxId);
     const unconfigured = DATA_SOURCE === "api" && current?.configured === false;
 
-    const simulate = async () => {
-        setSimulating(true);
-        await sleep(1200);
-        try {
-            await simulateIncomingEmail(activeTaxId);
-            toast(t("mail.sim_done"), "success");
-        } catch {
-            toast(t("mail.sim_failed"), "error");
-        } finally {
-            setSimulating(false);
-        }
-    };
-
     return (
         <PageLayout>
-            <PageHeader title={t("nav.i.email")} subtitle={t("mail.subtitle")}>
-                {/* Demo-only: simulating an incoming email does not exist against the backend. */}
-                {DATA_SOURCE !== "api" && (
-                    <Button size="md" variant="brand" icon={<MailPlus />} onClick={simulate} disabled={simulating}>
-                        {simulating ? t("mail.receiving") : t("mail.simulate")}
-                    </Button>
-                )}
-            </PageHeader>
+            <PageHeader title={t("nav.i.email")} subtitle={t("mail.subtitle")} />
 
             <div className="grid gap-3 lg:grid-cols-3">
                 <div className="rounded-lg bg-wb-bg-card p-4 shadow-wb-card lg:col-span-1">
                     <div className="flex items-center gap-2">
                         <AtSign className="size-5 text-brand" />
                         <p className="text-wb-14 font-semibold">{t("mail.inbound_title")}</p>
-                        <StatusPill size="sm" variant="success" label={t("mail.recommended")} className="ml-auto" />
                     </div>
                     <p className="mt-2 text-wb-12 leading-5 text-wb-ntrl-6">{t("mail.inbound_hint")}</p>
                     <div className="mt-3 flex items-center gap-2 rounded-md bg-white px-3 py-2 shadow-wb-outline">
@@ -116,7 +90,6 @@ export default function EmailPage() {
             <div className="overflow-hidden rounded-lg shadow-wb-card">
                 <div className="flex items-center justify-between border-b border-wb-border-sidebar px-4 py-3">
                     <h3 className="text-wb-14 font-semibold">{t("mail.inbox")}</h3>
-                    <span className="text-wb-12 text-wb-ntrl-6">{t("mail.inbox_hint")}</span>
                 </div>
                 <div className="custom-scrollbar overflow-x-auto">
                     <table className="w-full min-w-[900px] border-collapse text-wb-13">

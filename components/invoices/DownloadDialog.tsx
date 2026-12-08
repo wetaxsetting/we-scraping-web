@@ -109,7 +109,6 @@ export default function DownloadDialog({ ids, onClose }: { ids: string[] | null;
                     {/* api mode: the server ZIP has no rendered copy (spec: `rendered` skipped) and its listing is an Excel sheet. */}
                     {!api && <Checkbox checked={rendered} onChange={setRendered} label={t("dl.rendered")} />}
                     <Checkbox checked={summary} onChange={setSummary} label={t(api ? "dl.summary" : "dl.summary_html")} />
-                    {!api && <p className="rounded-md bg-wb-bg-sidebar p-2 text-wb-12 text-wb-ntrl-6">{t("dl.pdf_note")}</p>}
                     <p className="mt-1 flex items-center gap-1 text-wb-12 font-medium uppercase text-wb-ntrl-6">
                         <FolderTree className="size-3.5" /> {t("dl.preview")}
                     </p>
