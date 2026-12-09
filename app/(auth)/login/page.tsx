@@ -3,12 +3,17 @@
 import { ArrowLeft, Building2, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { AuthShell, nextPath } from "@/components/auth/AuthShell";
+import { LabeledCheckbox } from "@/components/shared/LabeledCheckbox";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
-import { AuthError, login, type CompanyChoice } from "@/lib/weinvoice/auth";
+import { storage } from "@/lib/utils";
+import { AuthError, login, SAVED_ID_KEY, type CompanyChoice } from "@/lib/weinvoice/auth";
+
+const noSubscribe = () => () => {};
+const readSavedId = () => storage.get<string>(SAVED_ID_KEY, "");
 
 /**
  * Login — WeCMS login layout (brand-soft canvas, navy marketing band, white form card). UI Spec v1.0 §Đăng nhập.
@@ -18,14 +23,23 @@ import { AuthError, login, type CompanyChoice } from "@/lib/weinvoice/auth";
 export default function LoginPage() {
     const router = useRouter();
     const { t } = useTranslation();
-    const [userId, setUserId] = useState("");
+    // "Lưu ID" (UI Spec v1.4 A1): the saved ID is read from localStorage on the client only (the server prerender sees
+    // ""); what the user types or ticks wins over it.
+    const savedId = useSyncExternalStore(noSubscribe, readSavedId, () => "");
+    const [typedId, setUserId] = useState<string | null>(null);
+    const userId = typedId ?? savedId;
     const [pw, setPw] = useState("");
     const [show, setShow] = useState(false);
+    const [saveChoice, setSaveId] = useState<boolean | null>(null);
+    const saveId = saveChoice ?? savedId !== "";
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
     const [companies, setCompanies] = useState<CompanyChoice[] | null>(null);
 
-    const goNext = () => router.replace(nextPath());
+    const goNext = () => {
+        storage.set(SAVED_ID_KEY, saveId ? userId.trim() : "");
+        router.replace(nextPath());
+    };
 
     const attempt = async (bizKey?: string) => {
         setErr("");
@@ -108,6 +122,9 @@ export default function LoginPage() {
                         <button type="button" onClick={() => setShow((v) => !v)} className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-wb-ntrl-5">
                             {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                         </button>
+                    </div>
+                    <div className="mt-3" data-testid="login-save-id">
+                        <LabeledCheckbox checked={saveId} onChange={setSaveId} label={t("login.save_id")} />
                     </div>
                     {err && <p className="mt-2 text-wb-12 text-wb-status-error-text">{err}</p>}
                     <Button type="submit" variant="primary" className="mt-6 h-11 w-full text-wb-15" disabled={busy}>

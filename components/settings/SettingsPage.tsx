@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarClock, ChevronRight, CreditCard, Globe, Keyboard, LogOut, Mail, Tags, Users } from "lucide-react";
+import { AtSign, Building2, CalendarClock, ChevronRight, CreditCard, Globe, Keyboard, LogOut, Mail, Tags, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import PageLayout from "@/components/shared/PageLayout";
 import { Button } from "@/components/ui/button";
 import { useDialog } from "@/components/shared/dialog";
-import { logout, session } from "@/lib/weinvoice/auth";
+import { accountEmail, logout, session } from "@/lib/weinvoice/auth";
 import { LOCALE_OPTIONS, useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,7 @@ export default function SettingsPage() {
                 <Section title={t("set.account")}>
                     <div className="divide-y divide-wb-border-sidebar rounded-lg bg-white shadow-wb-card">
                         <Row icon={<Mail />} label={t("login.user")} value={user?.userId ?? "—"} />
+                        <Row icon={<AtSign />} label={t("set.email")} value={accountEmail(user?.userId) || "—"} />
                         <Row icon={<Users />} label={t("set.user_name")} value={user?.name ?? "—"} />
                         <Row icon={<CalendarClock />} label={t("set.company")} value={user ? `${user.companyName}${user.taxId ? ` · MST ${user.taxId}` : ""}` : "—"} />
                     </div>

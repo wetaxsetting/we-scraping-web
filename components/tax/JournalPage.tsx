@@ -832,7 +832,7 @@ type Act = (fn: () => Promise<void>) => Promise<void>;
 type AccList = ReturnType<typeof getChart>;
 
 /** Posting rules by item line: ordered list, on/off, lines posted this period; add / edit in a dialog with a preview. */
-function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete, onFilterRule }: { taxId: string; period: Period; rules: JournalRule[]; entries: JournalEntry[]; accList: AccList; pd: PostingDefaults; act: Act; onDelete: (id: string) => void; onFilterRule: (id: string) => void }) {
+export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete, onFilterRule }: { taxId: string; period: Period; rules: JournalRule[]; entries: JournalEntry[]; accList: AccList; pd: PostingDefaults; act: Act; onDelete: (id: string) => void; onFilterRule: (id: string) => void }) {
     const { t } = useTranslation();
     const [edit, setEdit] = useState<JournalRule | "new" | null>(null);
     const [dirF, setDirF] = useState<"all" | Direction>("all");
@@ -840,7 +840,8 @@ function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete,
     const names = usePartnerNames(entries, rules);
     const fq = fold(rq.trim());
     const list = rules.map((r, i) => ({ r, no: i + 1 })).filter(({ r }) => (dirF === "all" || r.direction === dirF) && (!fq || fold(`${r.keyword ?? ""} ${names.get(r.partnerTaxId ?? "") ?? ""} ${r.partnerTaxId ?? ""} ${r.main} ${r.counter}`).includes(fq)));
-    const th = "py-2 pr-2 text-left font-medium whitespace-nowrap";
+    // UI Spec v1.4 F3: about 6 rows high, scrolls, column headers stay put
+    const th = "sticky top-0 z-10 bg-white py-2 pr-2 text-left font-medium whitespace-nowrap";
     const ib = "cursor-pointer rounded p-1 text-wb-ntrl-6 hover:bg-black/5 disabled:cursor-default disabled:opacity-30";
     return (
         <div className="border-t border-wb-table-border px-4 py-3" data-testid="rules-panel">
@@ -851,7 +852,7 @@ function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete,
                 <span className="text-wb-12 text-wb-ntrl-6">{t("jn.r.order_note")}</span>
             </div>
             {rules.length ? (
-                <div className="custom-scrollbar-x overflow-x-auto">
+                <div className="custom-scrollbar max-h-[300px] overflow-auto" data-testid="rules-scroll">
                     <table className="w-full min-w-[1100px] text-wb-13">
                         <thead>
                             <tr className="border-b border-wb-table-border text-wb-12 text-wb-ntrl-6">
@@ -867,7 +868,7 @@ function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete,
                                 <th className={th}>{t("jn.r.vat_acc")}</th>
                                 <th className={th}>{t("jn.r.hits")}</th>
                                 <th className={th}>{t("jn.r.src")}</th>
-                                <th className="w-[150px]" />
+                                <th className="sticky top-0 z-10 w-[150px] bg-white" />
                             </tr>
                         </thead>
                         <tbody>
@@ -900,7 +901,10 @@ function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete,
             ) : (
                 <p className="mb-1 text-wb-13 text-wb-ntrl-6">{t("jn.rules_empty")}</p>
             )}
-            <p className="mt-2 text-wb-12 text-wb-ntrl-6">{t("jn.rule_priority")}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+                <p className="text-wb-12 text-wb-ntrl-6">{t("jn.rule_priority")}</p>
+                <a href="/tax/accounts" className="ml-auto text-wb-12 font-medium text-brand hover:underline" data-testid="rules-accounts-link">{t("jn.go_accounts")}</a>
+            </div>
             {edit && <RuleModal rule={edit === "new" ? null : edit} taxId={taxId} period={period} rules={rules} entries={entries} accList={accList} pd={pd} act={act} onClose={() => setEdit(null)} />}
         </div>
     );

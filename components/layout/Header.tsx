@@ -8,7 +8,7 @@ import NotificationBell from "@/components/layout/NotificationBell";
 import { MenuItem, Popover } from "@/components/shared/Popover";
 import { useDialog } from "@/components/shared/dialog";
 import { setActiveTaxId } from "@/lib/api/weinvoice/sync";
-import { logout, session } from "@/lib/weinvoice/auth";
+import { accountEmail, logout, session } from "@/lib/weinvoice/auth";
 import { LOCALE_OPTIONS, useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { NAV, moduleFor } from "@/lib/weinvoice/nav";
@@ -168,9 +168,12 @@ export default function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: 
                 >
                     {() => (
                         <div className="py-1">
-                            <div className="border-b border-wb-border-sidebar px-3 py-2">
+                            {/* UI Spec v1.4 B1: name · ID · e-mail (only when it differs from the ID) · role */}
+                            <div className="border-b border-wb-border-sidebar px-3 py-2" data-testid="avatar-account">
                                 <p className="text-wb-13 font-semibold text-wb-ink">{user?.name}</p>
-                                <p className="text-wb-12 text-wb-ntrl-6">{user?.companyName}</p>
+                                {user?.userId && <p className="truncate text-wb-12 text-wb-ntrl-7" title={user.userId}>{user.userId}</p>}
+                                {user && accountEmail(user.userId) && accountEmail(user.userId) !== user.userId && <p className="truncate text-wb-12 text-wb-ntrl-6">{accountEmail(user.userId)}</p>}
+                                {user && <p className="mt-0.5 text-wb-12 text-wb-ntrl-6">{t(user.role === "ADMIN" ? "login.chooser_role_admin" : "login.chooser_role_user")}</p>}
                             </div>
                             <MenuItem
                                 icon={<LogOut />}

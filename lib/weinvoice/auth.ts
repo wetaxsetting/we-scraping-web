@@ -18,6 +18,19 @@ import type { ApiResponse, CompanyOptionRec, LoginResponseRec, MeResponseRec } f
  */
 export type Session = { userId: string; name: string; companyName: string; taxId: string; role: "ADMIN" | "USER" };
 
+/** "Lưu ID" (UI Spec v1.4 A1): the login ID kept on this browser; survives logout. Never the password. */
+export const SAVED_ID_KEY = "weinvoice.login.saved_id";
+
+/**
+ * E-mail of the signed-in account, as far as the client knows it. `/auth/me` returns no e-mail; WeInvoice accounts use
+ * their e-mail address as the login ID (backend `WeInvoiceAccountService.signup`), so an ID that is an e-mail address is
+ * the e-mail. Any other ID → "" (unknown). UI Spec v1.4 B1 / G4.
+ */
+export function accountEmail(userId: string | undefined): string {
+    const id = (userId ?? "").trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(id) ? id : "";
+}
+
 export class AuthError extends Error {
     constructor(
         public code: string,

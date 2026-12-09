@@ -9,7 +9,7 @@ vi.mock("@/lib/axios", async (importOriginal) => {
 });
 
 import { tokenStorage, userStorage } from "@/lib/auth/storage";
-import { AuthError, fetchMe, login, logout, session } from "@/lib/weinvoice/auth";
+import { accountEmail, AuthError, fetchMe, login, logout, session } from "@/lib/weinvoice/auth";
 
 const ok = <T,>(data: T) => ({ data: { status: { error: false, code: "WBI0000", message: "OK" }, data } }) as AxiosResponse;
 
@@ -70,5 +70,15 @@ describe("fetchMe / logout", () => {
         expect(tokenStorage.get()).toBeNull();
         expect(userStorage.get()).toBeNull();
         expect(window.localStorage.getItem("wecms_locale")).toBe("KO");
+    });
+});
+
+describe("accountEmail — UI Spec v1.4 B1 / G4 (WeInvoice accounts use the e-mail as the login ID)", () => {
+    it("returns the ID when it is an e-mail address, otherwise empty", () => {
+        expect(accountEmail("an@cty.vn")).toBe("an@cty.vn");
+        expect(accountEmail("  an@cty.vn ")).toBe("an@cty.vn");
+        expect(accountEmail("kosign01")).toBe("");
+        expect(accountEmail("a@b")).toBe("");
+        expect(accountEmail(undefined)).toBe("");
     });
 });
