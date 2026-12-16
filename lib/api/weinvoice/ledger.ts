@@ -344,6 +344,34 @@ export async function resetDefaults(taxId: string): Promise<void> {
     await loadChart(taxId);
 }
 
+/* ================================================================== posting-default versions (UI Spec v1.4 §3.25, F7) */
+
+/** One version of the posting defaults: valid `from` – `to` (ISO, undefined = unbounded) on the invoice issue date. */
+export type DefaultVersion = { from?: string; to?: string; defaults: PostingDefaults };
+type WireVersion = { from: string | null; to: string | null; defaults: PostingDefaults };
+const toVersion = (w: WireVersion): DefaultVersion => ({ from: w.from || undefined, to: w.to || undefined, defaults: w.defaults });
+
+/** `GET /ledger/posting-default-versions` — oldest first; the server seeds the standard version on first use (D4). */
+export async function listDefaultVersions(taxId: string): Promise<DefaultVersion[]> {
+    requireApi();
+    const r = await wiGet<{ versions: WireVersion[] }>(`${base(taxId)}/ledger/posting-default-versions`);
+    return (r.versions ?? []).map(toVersion);
+}
+
+/**
+ * Edits the version starting `versionFrom` (undefined = the first one): in place, or from `applyFrom` (the version ends the
+ * day before, a new one starts there). Returns `{err, key, versions}` — `err` null on success; `apply_from` when the date is
+ * not after the version start or outside it; `missing|inactive|parent` for an account.
+ */
+export async function saveDefaultVersion(taxId: string, versionFrom: string | undefined, d: PostingDefaults, applyFrom?: string): Promise<{ err: string | null; key: string; versions: DefaultVersion[] }> {
+    requireApi();
+    const r = await wiPut<{ result: Result; versions: WireVersion[] }>(`${base(taxId)}/ledger/posting-default-versions`, { versionFrom: versionFrom ?? "", applyFrom: applyFrom ?? "", defaults: d });
+    const versions = (r.versions ?? []).map(toVersion);
+    if (!r.result?.ok) return { err: r.result?.error ?? "missing", key: r.result?.params?.key ?? "", versions };
+    await loadChart(taxId);
+    return { err: null, key: "", versions };
+}
+
 /* ================================================================== text keys */
 
 export const foldKey = (s: string): string =>

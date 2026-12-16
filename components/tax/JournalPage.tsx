@@ -19,16 +19,19 @@ import SearchInput from "@/components/shared/SearchInput";
 import { Select } from "@/components/shared/Select";
 import StatusPill, { type StatusPillVariant } from "@/components/shared/StatusPill";
 import { AccountPicker } from "@/components/tax/AccountPicker";
+import { ApplyFromModal, DefaultsBlock } from "@/components/tax/DefaultsBlock";
 import { PartnerPicker } from "@/components/tax/PartnerPicker";
 import { Button } from "@/components/ui/button";
 import { periodRange, type PeriodKind } from "@/lib/api/weinvoice/checks";
 import {
+    addDays,
     bulkSetAccount,
     duplicateRule,
     editVoucher,
     exportJournal,
     fold,
     moveRule,
+    periodsOverlap,
     RATE_KEYS,
     ratePct,
     removeRule,
@@ -45,6 +48,7 @@ import {
     setVoucherStatus,
     unlockVoucher,
     useJournal,
+    validityOf,
     type BulkSide,
     type CaseKey,
     type ImportFmt,
@@ -55,12 +59,13 @@ import {
     type Period,
     type ReprocessMode,
     type RuleDraft,
+    type ValidityFilter,
     type VatCheck,
     type VatSrc,
     type VatStatus,
     type VoucherMeta,
 } from "@/lib/api/weinvoice/journal";
-import { findAccount, getChart, getDefaults, hasChildren, POSTING_KEYS, postable, resetDefaults, retryLedger, saveDefaults, useLedger, type PostingDefaults, type PostingKey } from "@/lib/api/weinvoice/ledger";
+import { findAccount, getChart, getDefaults, hasChildren, postable, retryLedger, useLedger, type PostingDefaults } from "@/lib/api/weinvoice/ledger";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { fmtDate, fmtInvoiceAmount, fmtMoney, fmtPrice, fmtQty, fmtRate } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
@@ -75,7 +80,7 @@ const fmtFcy = (v: number, cur: string) => fmtInvoiceAmount(v, cur);
 const accName = (taxId: string, a: string) => findAccount(taxId, a)?.name ?? "";
 
 /** Active detail accounts of the company chart — what a journal line may use. */
-function usePostable(taxId: string, version: number) {
+export function usePostable(taxId: string, version: number) {
     return useMemo(() => {
         const list = getChart(taxId);
         return list.filter((a) => a.active && !hasChildren(list, a.no));
@@ -192,13 +197,20 @@ export default function JournalPage() {
     const accList = usePostable(taxId, ledger.version);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const pd = useMemo(() => getDefaults(taxId), [taxId, ledger.version]);
-    const [pdEdit, setPdEdit] = useState<PostingDefaults | null>(null);
 
     const now = new Date();
     const [kind, setKind] = useState<PeriodKind>("month");
     const [n, setN] = useState(now.getMonth() === 0 ? 12 : now.getMonth());
     const [year, setYear] = useState(now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear());
     const [mtt, setMtt] = useState(false);
+    // back from the rules page (UI Spec v1.4 F8): keep its period (`?kind=&n=&year=`)
+    useEffect(() => {
+        const p = readPeriodQuery(window.location.search);
+        if (!p) return;
+        setKind(p.kind);
+        setN(p.n);
+        setYear(p.year);
+    }, []);
     const range = periodRange(kind, n, year);
     const period: Period = useMemo(() => ({ taxId, from: range.from, to: range.to, includeCashRegister: mtt }), [taxId, range.from, range.to, mtt]);
     const jr = useJournal(period);
@@ -349,6 +361,8 @@ export default function JournalPage() {
     const seedFrom = (l: { e: JournalEntry; acc: string }): Partial<RuleDraft> => ({
         direction: l.e.direction, partnerTaxId: l.e.partnerTaxId, partnerName: l.e.partnerName, keyword: l.e.itemName, match: "equals", main: l.acc,
         counter: l.e.direction === "purchase" ? l.e.credit : l.e.debit, src: "learned", enabled: true,
+        // UI Spec v1.4 §3.25: a rule learned from a hand edit is valid from the first day of the period on screen
+        validFrom: period.from,
     });
     const rowProps = (id: string): RowState => ({
         meta: meta[id],
@@ -382,26 +396,6 @@ export default function JournalPage() {
         void act(async () => {
             const c = await exportJournal(period, format, ids);
             toast(format === "listing" ? t("jn.exported_listing", { n: c }) : t("jn.exported_vouchers", { n: c }));
-        });
-    };
-
-    const caseRows: { k: CaseKey | "sales_svc" | "sales_disc" | "sales_fee"; debit: PostingKey[]; credit: PostingKey[] }[] = [
-        { k: "service", debit: ["service", "vatIn"], credit: ["payable"] },
-        { k: "goods", debit: ["goods", "vatIn"], credit: ["payable"] },
-        { k: "sales", debit: ["receivable"], credit: ["revenue", "vatOut"] },
-        { k: "sales_svc", debit: ["receivable"], credit: ["revenueSvc", "vatOut"] },
-        { k: "sales_disc", debit: ["salesDisc"], credit: ["receivable"] },
-        { k: "sales_fee", debit: ["receivable"], credit: ["feeOut"] },
-    ];
-    const savePd = () => {
-        if (!pdEdit) return;
-        const bad = POSTING_KEYS.find((k) => postable(taxId, pdEdit[k]) !== "ok");
-        if (bad) return toast(t("jn.pd_invalid", { a: pdEdit[bad] || "—" }), "error");
-        void act(async () => {
-            const err = await saveDefaults(taxId, pdEdit);
-            if (err) return toast(t("jn.pd_invalid", { a: pdEdit[err.key as PostingKey] || "—" }), "error");
-            setPdEdit(null);
-            toast(t("jn.pd_saved"));
         });
     };
 
@@ -443,60 +437,9 @@ export default function JournalPage() {
                             act={act}
                             onFilterRule={(id) => { setRuleF(id); setPage(1); }}
                             onDelete={ruleDelete}
+                            onDefaultsChanged={() => { retryLedger(taxId); retryJournal(period); }}
                         />
                     )}
-                </div>
-
-                {/* defaults */}
-                <div className="rounded-lg bg-white p-4 shadow-wb-card">
-                    <p className="mb-2 flex items-center gap-2 text-wb-14 font-semibold"><Info className="size-4 text-wb-ntrl-7" />{t("jn.default_title")}<span className="text-wb-12 font-normal text-wb-ntrl-6">{t("jn.default_hint")}</span></p>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-wb-13">
-                            <thead>
-                                <tr className="border-b border-wb-table-border text-left text-wb-12 text-wb-ntrl-6">
-                                    <th className="w-[160px] py-2 font-medium">{t("jn.case")}</th>
-                                    <th className="py-2 font-medium">{t("jn.debit")}</th>
-                                    <th className="py-2 font-medium">{t("jn.credit")}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {caseRows.map((c) => (
-                                    <tr key={c.k} className="border-b border-wb-table-border last:border-0">
-                                        <td className="py-2.5 font-semibold">{t(`jn.case.${c.k}`)}</td>
-                                        {(["debit", "credit"] as const).map((side) => (
-                                            <td key={side} className="py-2.5">
-                                                <div className="flex flex-wrap gap-1.5">
-                                                    {c[side].map((k) =>
-                                                        pdEdit ? (
-                                                            <label key={k} className="flex items-center gap-1 text-wb-11 text-wb-ntrl-6">
-                                                                {t(`jn.pd.${k}`)}
-                                                                <AccountPicker width={240} value={pdEdit[k]} onChange={(v) => setPdEdit({ ...pdEdit, [k]: v })} accounts={accList} invalid={postable(taxId, pdEdit[k]) !== "ok"} />
-                                                            </label>
-                                                        ) : (
-                                                            <AccChip key={k} a={pd[k]} tone={side} taxId={taxId} />
-                                                        ),
-                                                    )}
-                                                </div>
-                                            </td>
-                                        ))}
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {pdEdit ? (
-                            <>
-                                <Button variant="primary" size="wb-sm" disabled={busy} onClick={savePd}>{t("common.save")}</Button>
-                                <Button variant="neutral" size="wb-sm" onClick={() => setPdEdit(null)}>{t("common.cancel")}</Button>
-                                <button type="button" className="cursor-pointer text-wb-12 text-brand hover:underline" onClick={() => void act(async () => { await resetDefaults(taxId); setPdEdit(null); toast(t("jn.pd_reset_done")); })}>{t("jn.pd_reset")}</button>
-                            </>
-                        ) : (
-                            <Button variant="brand" size="wb-sm" onClick={() => setPdEdit({ ...pd })}>{t("jn.pd_edit")}</Button>
-                        )}
-                        <a href="/tax/accounts" className="ml-auto text-wb-12 font-medium text-brand hover:underline">{t("jn.go_accounts")}</a>
-                    </div>
-                    <p className="mt-2 text-wb-12 text-wb-ntrl-6">{t("jn.default_note")}</p>
                 </div>
 
                 {outdatedN > 0 && (
@@ -832,27 +775,72 @@ type Act = (fn: () => Promise<void>) => Promise<void>;
 type AccList = ReturnType<typeof getChart>;
 
 /** Posting rules by item line: ordered list, on/off, lines posted this period; add / edit in a dialog with a preview. */
-export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete, onFilterRule }: { taxId: string; period: Period; rules: JournalRule[]; entries: JournalEntry[]; accList: AccList; pd: PostingDefaults; act: Act; onDelete: (id: string) => void; onFilterRule: (id: string) => void }) {
+/** `?kind=month|quarter|year&n=&year=` → period state (invalid → null). */
+export function readPeriodQuery(search: string): { kind: PeriodKind; n: number; year: number } | null {
+    const q = new URLSearchParams(search);
+    const kind = q.get("kind");
+    const n = Number(q.get("n"));
+    const year = Number(q.get("year"));
+    if (kind !== "month" && kind !== "quarter" && kind !== "year") return null;
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) return null;
+    const max = kind === "month" ? 12 : kind === "quarter" ? 4 : 1;
+    return { kind, n: Number.isInteger(n) && n >= 1 && n <= max ? n : 1, year };
+}
+
+/** `?kind=&n=&year=` of a period (month / quarter / year) — the rules page opens on the period of the journal screen. */
+export function periodQuery(p: { from: string; to: string }): string {
+    const y = Number(p.from.slice(0, 4));
+    const m1 = Number(p.from.slice(5, 7));
+    const m2 = Number(p.to.slice(0, 4)) === y ? Number(p.to.slice(5, 7)) : 12;
+    if (m1 === m2) return `kind=month&n=${m1}&year=${y}`;
+    if (m2 - m1 === 2 && (m1 - 1) % 3 === 0) return `kind=quarter&n=${(m1 + 2) / 3}&year=${y}`;
+    return `kind=year&n=1&year=${y}`;
+}
+
+const VALIDITY_LABEL: Record<ValidityFilter, string> = { active: "jr.st.active", upcoming: "jr.st.future", expired: "jr.st.expired", all: "jr.f.all" };
+
+/** Validity cell: "dd/mm/yyyy → nay" · "Từ đầu → dd/mm/yyyy" + tag Hết hiệu lực / Sắp áp dụng relative to the period (v1.4 F4). */
+function ValidityCell({ r, period }: { r: JournalRule; period: { from: string; to: string } }) {
+    const { t } = useTranslation();
+    const st = validityOf(r, period);
+    return (
+        <span className={cn("flex flex-col whitespace-nowrap", !r.validFrom && !r.validTo && "text-wb-ntrl-5")}>
+            <span>{`${r.validFrom ? fmtDate(r.validFrom) : t("jr.begin")} → ${r.validTo ? fmtDate(r.validTo) : t("jr.now")}`}</span>
+            {st !== "active" && <span className={cn("w-fit rounded px-1 text-wb-11 font-semibold", st === "expired" ? "bg-wb-ntrl-3 text-wb-ntrl-7" : "bg-wb-warn-bg text-wb-warn-text")} data-testid="rule-validity-tag">{t(st === "expired" ? "jr.st.expired" : "jr.st.future")}</span>}
+        </span>
+    );
+}
+
+export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, onDelete, onFilterRule, fullPage, onDefaultsChanged }: { taxId: string; period: Period; rules: JournalRule[]; entries: JournalEntry[]; accList: AccList; pd: PostingDefaults; act: Act; onDelete: (id: string) => void; onFilterRule?: (id: string) => void; fullPage?: boolean; onDefaultsChanged?: () => void }) {
     const { t } = useTranslation();
     const [edit, setEdit] = useState<JournalRule | "new" | null>(null);
     const [dirF, setDirF] = useState<"all" | Direction>("all");
+    /** UI Spec v1.4 F4 — relative to the period on screen; "Đang áp dụng" by default */
+    const [valF, setValF] = useState<ValidityFilter>("active");
     const [rq, setRq] = useState("");
+    const [page, setPage] = useState(1);
     const names = usePartnerNames(entries, rules);
     const fq = fold(rq.trim());
-    const list = rules.map((r, i) => ({ r, no: i + 1 })).filter(({ r }) => (dirF === "all" || r.direction === dirF) && (!fq || fold(`${r.keyword ?? ""} ${names.get(r.partnerTaxId ?? "") ?? ""} ${r.partnerTaxId ?? ""} ${r.main} ${r.counter}`).includes(fq)));
+    const list = rules.map((r, i) => ({ r, no: i + 1 })).filter(({ r }) => (dirF === "all" || r.direction === dirF) && (valF === "all" || validityOf(r, period) === valF) && (!fq || fold(`${r.keyword ?? ""} ${names.get(r.partnerTaxId ?? "") ?? ""} ${r.partnerTaxId ?? ""} ${r.main} ${r.counter}`).includes(fq)));
+    /** UI Spec v1.4 F8 / §3.25: the rules page pages 20 rows */
+    const PAGE = 20;
+    const pageCount = Math.max(1, Math.ceil(list.length / PAGE));
+    const cur = Math.min(page, pageCount);
+    const rowsShown = fullPage ? list.slice((cur - 1) * PAGE, cur * PAGE) : list;
     // UI Spec v1.4 F3: about 6 rows high, scrolls, column headers stay put
     const th = "sticky top-0 z-10 bg-white py-2 pr-2 text-left font-medium whitespace-nowrap";
     const ib = "cursor-pointer rounded p-1 text-wb-ntrl-6 hover:bg-black/5 disabled:cursor-default disabled:opacity-30";
     return (
-        <div className="border-t border-wb-table-border px-4 py-3" data-testid="rules-panel">
+        <div className={cn("py-3", fullPage ? "px-0" : "border-t border-wb-table-border px-4")} data-testid="rules-panel">
             <div className="mb-2 flex flex-wrap items-center gap-2">
                 <Button variant="primary" size="wb-sm" icon={<Plus />} onClick={() => setEdit("new")} data-testid="rule-add">{t("jn.rule_add_btn")}</Button>
-                <Select value={dirF} width={130} options={[{ value: "all", label: t("jn.all") }, { value: "purchase", label: t("dir.purchase") }, { value: "sales", label: t("dir.sales") }]} onChange={setDirF} />
-                <SearchInput value={rq} onChange={setRq} placeholder={t("jn.r.search_ph")} className="md:w-[260px]" />
+                <Select value={dirF} width={130} options={[{ value: "all", label: t("jn.all") }, { value: "purchase", label: t("dir.purchase") }, { value: "sales", label: t("dir.sales") }]} onChange={(v) => { setDirF(v); setPage(1); }} />
+                <Select value={valF} width={170} options={(["active", "upcoming", "expired", "all"] as const).map((v) => ({ value: v, label: t(VALIDITY_LABEL[v]) }))} onChange={(v) => { setValF(v); setPage(1); }} />
+                <SearchInput value={rq} onChange={(v) => { setRq(v); setPage(1); }} placeholder={t("jn.r.search_ph")} className="md:w-[260px]" />
                 <span className="text-wb-12 text-wb-ntrl-6">{t("jn.r.order_note")}</span>
             </div>
             {rules.length ? (
-                <div className="custom-scrollbar max-h-[300px] overflow-auto" data-testid="rules-scroll">
+                <div className={cn("custom-scrollbar overflow-auto", !fullPage && "max-h-[300px]")} data-testid="rules-scroll">
                     <table className="w-full min-w-[1100px] text-wb-13">
                         <thead>
                             <tr className="border-b border-wb-table-border text-wb-12 text-wb-ntrl-6">
@@ -866,13 +854,14 @@ export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, on
                                 <th className={th}>{t("jn.r.main")}</th>
                                 <th className={th}>{t("jn.r.counter")}</th>
                                 <th className={th}>{t("jn.r.vat_acc")}</th>
+                                <th className={th}>{t("jr.valid")}</th>
                                 <th className={th}>{t("jn.r.hits")}</th>
                                 <th className={th}>{t("jn.r.src")}</th>
                                 <th className="sticky top-0 z-10 w-[150px] bg-white" />
                             </tr>
                         </thead>
                         <tbody>
-                            {list.map(({ r, no }) => (
+                            {rowsShown.map(({ r, no }) => (
                                 <tr key={r.id} className={cn("border-b border-wb-table-border last:border-0", r.enabled === false && "opacity-50")} data-testid="rule-row">
                                     <td className="py-1.5 pr-2 font-semibold text-wb-ntrl-7">{no}</td>
                                     <td className="py-1.5 pr-2"><Checkbox checked={r.enabled !== false} onChange={(v) => void act(() => setRuleEnabled(period, r.id, v))} /></td>
@@ -884,7 +873,8 @@ export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, on
                                     <td className="py-1.5 pr-2"><AccChip a={r.main} tone={r.direction === "purchase" ? "debit" : "credit"} taxId={taxId} /></td>
                                     <td className="py-1.5 pr-2"><AccChip a={r.counter} tone={r.direction === "purchase" ? "credit" : "debit"} taxId={taxId} /></td>
                                     <td className="py-1.5 pr-2">{r.vatAcc ? <AccChip a={r.vatAcc} tone={r.direction === "purchase" ? "debit" : "credit"} taxId={taxId} /> : "—"}</td>
-                                    <td className="py-1.5 pr-2">{r.hits ? <button type="button" className="cursor-pointer font-semibold text-brand hover:underline" onClick={() => onFilterRule(r.id)} data-testid="rule-hits">{t("jn.r.n_lines", { n: r.hits })}</button> : <span className="text-wb-ntrl-5">0</span>}</td>
+                                    <td className="py-1.5 pr-2 text-wb-12" data-testid="rule-validity"><ValidityCell r={r} period={period} /></td>
+                                    <td className="py-1.5 pr-2">{r.hits ? (onFilterRule ? <button type="button" className="cursor-pointer font-semibold text-brand hover:underline" onClick={() => onFilterRule(r.id)} data-testid="rule-hits">{t("jn.r.n_lines", { n: r.hits })}</button> : <span className="font-semibold">{t("jn.r.n_lines", { n: r.hits })}</span>) : <span className="text-wb-ntrl-5">0</span>}</td>
                                     <td className="py-1.5 pr-2 whitespace-nowrap text-wb-12">{t(`jn.r.src_${r.src ?? "manual"}`)}</td>
                                     <td className="py-1.5 text-right whitespace-nowrap">
                                         <button type="button" className={ib} disabled={no === 1} onClick={() => void act(() => moveRule(period, r.id, -1))} title={t("jn.r.up")}><ChevronDown className="size-4 rotate-180" /></button>
@@ -901,10 +891,22 @@ export function RulesPanel({ taxId, period, rules, entries, accList, pd, act, on
             ) : (
                 <p className="mb-1 text-wb-13 text-wb-ntrl-6">{t("jn.rules_empty")}</p>
             )}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            {rules.length > 0 && list.length === 0 && <p className="py-2 text-wb-13 text-wb-ntrl-6" data-testid="rules-none-filter">{t("jr.none_filter")}</p>}
+            {fullPage && list.length > PAGE && (
+                <div className="mt-2 flex items-center justify-end gap-2 text-wb-12" data-testid="rules-pager">
+                    <span className="text-wb-ntrl-6">{t("common.showing", { from: (cur - 1) * PAGE + 1, to: Math.min(list.length, cur * PAGE), total: list.length })}</span>
+                    <Button variant="neutral" size="wb-sm" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹</Button>
+                    <span>{cur} / {pageCount}</span>
+                    <Button variant="neutral" size="wb-sm" disabled={cur >= pageCount} onClick={() => setPage(cur + 1)}>›</Button>
+                </div>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-3">
                 <p className="text-wb-12 text-wb-ntrl-6">{t("jn.rule_priority")}</p>
                 <a href="/tax/accounts" className="ml-auto text-wb-12 font-medium text-brand hover:underline" data-testid="rules-accounts-link">{t("jn.go_accounts")}</a>
+                {!fullPage && <a href={`/tax/journal-rules?${periodQuery(period)}`} className="text-wb-12 font-medium text-brand hover:underline" data-testid="rules-page-link">{t("jn.go_rules")}</a>}
             </div>
+            {/* UI Spec v1.4 F7: defaults inside the rules panel, by version */}
+            <DefaultsBlock taxId={taxId} period={period} accList={accList} onChanged={onDefaultsChanged} />
             {edit && <RuleModal rule={edit === "new" ? null : edit} taxId={taxId} period={period} rules={rules} entries={entries} accList={accList} pd={pd} act={act} onClose={() => setEdit(null)} />}
         </div>
     );
@@ -927,10 +929,14 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
     const names = usePartnerNames(entries, rules);
     const init: RuleDraft = rule ?? { direction: "purchase", main: pd.service, counter: pd.payable, match: "contains", enabled: true, src: "manual", ...seed };
     const [r, setR] = useState<RuleDraft>(init);
+    /** UI Spec v1.4 F6: a used rule whose conditions / accounts change asks "Áp dụng từ ngày …" */
+    const [ask, setAsk] = useState(false);
     const set = (patch: Partial<RuleDraft>) => setR((x) => ({ ...x, ...patch }));
     const buy = r.direction === "purchase";
     const hasCond = !!(r.partnerTaxId || r.keyword?.trim() || r.lineKind || r.vatRate);
-    const valid = hasCond && postable(taxId, r.main) === "ok" && postable(taxId, r.counter) === "ok" && (!r.vatAcc || postable(taxId, r.vatAcc) === "ok");
+    /** §3.25: end ≥ start */
+    const datesBad = !!r.validFrom && !!r.validTo && r.validTo < r.validFrom;
+    const valid = hasCond && !datesBad && postable(taxId, r.main) === "ok" && postable(taxId, r.counter) === "ok" && (!r.vatAcc || postable(taxId, r.vatAcc) === "ok");
     const candidate: RuleDraft = { ...r, keyword: r.keyword?.trim() || undefined, enabled: true };
     /** where the rule applies: edit keeps its place, new goes before the first less specific rule */
     const pos = rule ? rules.findIndex((x) => x.id === rule.id) : ruleInsertAt(rules, candidate);
@@ -947,16 +953,20 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, entries, pos, rules]);
     const shadowed = preview.length > 0 && preview.every((x) => x.by);
-    const dup = rules.find((x) => x.id !== rule?.id && x.direction === r.direction && (x.partnerTaxId ?? "") === (r.partnerTaxId ?? "") && fold(x.keyword) === fold(r.keyword) && (x.match ?? "contains") === (r.match ?? "contains") && (x.lineKind ?? "") === (r.lineKind ?? "") && (x.vatRate ?? "") === (r.vatRate ?? ""));
+    // §3.25: a duplicate only when the conditions match AND the validity periods overlap
+    const dup = rules.find((x) => x.id !== rule?.id && x.direction === r.direction && (x.partnerTaxId ?? "") === (r.partnerTaxId ?? "") && fold(x.keyword) === fold(r.keyword) && (x.match ?? "contains") === (r.match ?? "contains") && (x.lineKind ?? "") === (r.lineKind ?? "") && (x.vatRate ?? "") === (r.vatRate ?? "") && periodsOverlap(x, r));
     const invs = new Set(preview.map((x) => x.e.invId)).size;
-    const save = () =>
+    const save = (applyFrom?: string) =>
         void act(async () => {
             const partnerTaxId = r.partnerTaxId?.trim() || undefined;
-            const clean: RuleDraft = { ...r, keyword: r.keyword?.trim() || undefined, partnerTaxId, partnerName: partnerTaxId ? r.partnerName || names.get(partnerTaxId) : undefined, vatAcc: r.vatAcc || undefined };
-            await saveRule(period, clean, rule?.id);
+            const clean: RuleDraft = { ...r, keyword: r.keyword?.trim() || undefined, partnerTaxId, partnerName: partnerTaxId ? r.partnerName || names.get(partnerTaxId) : undefined, vatAcc: r.vatAcc || undefined, validFrom: r.validFrom || undefined, validTo: r.validTo || undefined };
+            await saveRule(period, clean, rule?.id, applyFrom);
             toast(t("jn.rule_saved"));
             onClose();
         });
+    /** Conditions or accounts changed (not only dates / on-off) on a rule already used in a saved voucher → ask (§3.25). */
+    const contentChanged = !!rule && (["direction", "partnerTaxId", "keyword", "match", "lineKind", "vatRate", "main", "counter", "vatAcc"] as const).some((k) => (k === "keyword" ? fold(rule.keyword) !== fold(r.keyword) : (rule[k] ?? "") !== (r[k] ?? "")));
+    const startSave = () => (rule?.used && contentChanged ? setAsk(true) : save());
     const lbl = "flex flex-col gap-0.5 text-wb-12 text-wb-ntrl-6";
     const inp = "h-9 rounded-md bg-white px-2.5 text-wb-13 text-wb-ink shadow-wb-outline outline-none focus:shadow-wb-focus";
     const partners = [...names.entries()].filter(([k]) => k !== taxId).sort((a, b) => a[1].localeCompare(b[1]));
@@ -969,7 +979,7 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
             footer={
                 <>
                     <Button variant="neutral" onClick={onClose}>{t("common.cancel")}</Button>
-                    <Button variant="primary" disabled={!valid} onClick={save} data-testid="rule-save">{t("common.save")}</Button>
+                    <Button variant="primary" disabled={!valid} onClick={startSave} data-testid="rule-save">{t("common.save")}</Button>
                 </>
             }
         >
@@ -1031,7 +1041,22 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
                     </div>
                 </section>
                 <section>
-                    <p className="mb-1 text-wb-13 font-semibold">3. {t("jn.r.preview")}</p>
+                    <p className="mb-2 text-wb-13 font-semibold">3. {t("jr.valid")}</p>
+                    <div className="flex flex-wrap items-end gap-3">
+                        <label className={lbl}>
+                            {t("jr.from")}
+                            <input type="date" className={cn(inp, "w-[170px]")} value={r.validFrom ?? ""} onChange={(e) => set({ validFrom: e.target.value || undefined })} data-testid="rule-valid-from" />
+                        </label>
+                        <label className={lbl}>
+                            {t("jr.to")}
+                            <input type="date" className={cn(inp, "w-[170px]")} value={r.validTo ?? ""} onChange={(e) => set({ validTo: e.target.value || undefined })} data-testid="rule-valid-to" />
+                        </label>
+                        <p className="pb-2 text-wb-12 text-wb-ntrl-6">{t("jr.open_hint")}</p>
+                    </div>
+                    {datesBad && <p className="mt-1 text-wb-12 text-wb-status-rejected-text" data-testid="rule-dates-bad">{t("jr.err_range")}</p>}
+                </section>
+                <section>
+                    <p className="mb-1 text-wb-13 font-semibold">4. {t("jn.r.preview")}</p>
                     <p className="text-wb-13" data-testid="rule-preview">{t("jn.r.preview_n", { n: preview.length, i: invs })} <span className="text-wb-12 text-wb-ntrl-6">· {t("jn.r.preview_pos", { n: pos + 1 })}</span></p>
                     {dup && <p className="mt-1 text-wb-12 font-semibold text-wb-warn-text">⚠ {t("jn.r.warn_dup", { n: rules.indexOf(dup) + 1 })}</p>}
                     {shadowed && <p className="mt-1 text-wb-12 font-semibold text-wb-status-rejected-text">⚠ {t("jn.r.warn_shadow")}</p>}
@@ -1067,6 +1092,19 @@ function RuleModal({ rule, taxId, period, rules, entries, accList, pd, act, onCl
                     <p className="mt-1 text-wb-12 text-wb-ntrl-6">{t("jn.r.preview_note")}</p>
                 </section>
             </div>
+            {ask && rule && (
+                <ApplyFromModal
+                    title={t("jr.ask_t")}
+                    min={rule.validFrom ? addDays(rule.validFrom, 1) : undefined}
+                    max={rule.validTo}
+                    initial={period.from}
+                    allLabel={t("jr.ask_all")}
+                    allHint={t("jr.ask_all_d")}
+                    onClose={() => setAsk(false)}
+                    onApply={(d) => save(d)}
+                    onAll={() => save()}
+                />
+            )}
         </Modal>
     );
 }

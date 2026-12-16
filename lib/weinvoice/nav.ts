@@ -23,6 +23,7 @@ import {
     FileCode2,
     Landmark,
     BookOpen,
+    SlidersHorizontal,
     Boxes,
     CreditCard,
     FolderTree,
@@ -35,7 +36,8 @@ import {
  * (top-nav module → left-sidebar groups). `phase` marks what the MVP
  * implements (MVP) vs. the planned roadmap phase from the Function List.
  */
-export type NavItem = { key: string; href: string; icon: LucideIcon; phase: "MVP" | "P2" | "P3" | "P4" | "P5" | "P6" };
+/** `sub`: indented sub-item of the item above it (UI Spec v1.4 F8 "Quy tắc định khoản" under "Tự động hạch toán"). */
+export type NavItem = { key: string; href: string; icon: LucideIcon; phase: "MVP" | "P2" | "P3" | "P4" | "P5" | "P6"; sub?: boolean };
 export type NavGroup = { key: string; items: NavItem[] };
 export type NavModule = { key: string; icon: LucideIcon; home: string; prefixes: string[]; groups: NavGroup[] };
 
@@ -85,6 +87,7 @@ export const NAV: NavModule[] = [
                     { key: "filed", href: "/tax/filed", icon: ListChecks, phase: "MVP" },
                     { key: "reduction", href: "/tax/reduction", icon: Percent, phase: "P5" },
                     { key: "journal", href: "/tax/journal", icon: BookOpen, phase: "MVP" },
+                    { key: "journal_rules", href: "/tax/journal-rules", icon: SlidersHorizontal, phase: "MVP", sub: true },
                 ],
             },
             {

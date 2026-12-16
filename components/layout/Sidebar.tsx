@@ -68,7 +68,7 @@ export default function Sidebar({ open, onClose }: { open: boolean; onClose: () 
                                         key={it.key}
                                         href={it.href}
                                         onClick={onClose}
-                                        className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left", on ? "bg-wb-bg-active" : "hover:bg-black/5")}
+                                        className={cn("flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left", it.sub && "pl-8", on ? "bg-wb-bg-active" : "hover:bg-black/5")}
                                     >
                                         <Icon className={cn("size-[18px] shrink-0", on ? "text-brand" : "text-wb-ntrl-7")} />
                                         <span className={cn("min-w-0 flex-1 truncate text-wb-13 font-medium", on ? "text-brand" : "text-wb-ink")}>{t(`nav.i.${it.key}`)}</span>

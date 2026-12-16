@@ -64,8 +64,13 @@ export type JournalRule = {
     /** item lines of the open period this rule posted */
     hits: number;
     createdAt: string;
+    /** validity, judged on the invoice issue date (UI Spec v1.4 §3.25); ISO yyyy-mm-dd, undefined = unbounded */
+    validFrom?: string;
+    validTo?: string;
+    /** some saved voucher was posted by this rule → editing it asks "apply from …" (§3.25) */
+    used?: boolean;
 };
-export type RuleDraft = Omit<JournalRule, "id" | "createdAt" | "hits">;
+export type RuleDraft = Omit<JournalRule, "id" | "createdAt" | "hits" | "used">;
 
 /** One posted double-entry line of a voucher, flattened with its invoice head (what the screen groups and filters). */
 export type JournalEntry = {
@@ -197,6 +202,7 @@ type WireRule = {
     id: number; direction: Direction; partnerMst: string | null; partnerName: string | null; keyword: string | null; match: RuleMatch | null;
     lineKind: LineKindCond | null; vatRate: string | null; main: string; counter: string; vatAcc: string | null; enabled: boolean;
     src: "manual" | "learned" | null; hits: number; specificity: number; createdAt: string | null;
+    validFrom?: string | null; validTo?: string | null; used?: boolean;
 };
 type WireView = {
     from: string; to: string; invoices: number; skipped: JournalView["skipped"]; created: number; byRule: number; editedSides: number;
@@ -215,6 +221,7 @@ function toRule(w: WireRule): JournalRule {
         id: String(w.id), direction: w.direction, partnerTaxId: opt(w.partnerMst), partnerName: opt(w.partnerName), keyword: opt(w.keyword),
         match: w.match ?? "contains", lineKind: w.lineKind ?? undefined, vatRate: opt(w.vatRate), main: w.main, counter: w.counter,
         vatAcc: opt(w.vatAcc), enabled: w.enabled, src: w.src ?? "manual", hits: w.hits ?? 0, createdAt: w.createdAt ?? "",
+        validFrom: opt(w.validFrom), validTo: opt(w.validTo), used: !!w.used,
     };
 }
 
@@ -418,7 +425,7 @@ export async function reprocess(p: Period, mode: ReprocessMode, invIds?: string[
 const toWireRule = (r: RuleDraft & { id?: string }) => ({
     id: r.id ? Number(r.id) : null, direction: r.direction, partnerMst: r.partnerTaxId ?? "", partnerName: r.partnerName ?? "", keyword: r.keyword ?? "",
     match: r.match ?? "contains", lineKind: r.lineKind ?? "", vatRate: r.vatRate ?? "", main: r.main, counter: r.counter, vatAcc: r.vatAcc ?? "",
-    enabled: r.enabled !== false, src: r.src ?? "manual",
+    enabled: r.enabled !== false, src: r.src ?? "manual", validFrom: r.validFrom ?? "", validTo: r.validTo ?? "",
 });
 async function afterRules(p: Period) {
     await openJournal(p);
@@ -427,10 +434,13 @@ export async function listRules(taxId: string): Promise<JournalRule[]> {
     requireApi();
     return (await wiGet<WireRule[]>(`${base(taxId)}/rules`)).map(toRule);
 }
-/** New rule (placed by specificity) or update of `id`. */
-export async function saveRule(p: Period, r: RuleDraft, id?: string): Promise<void> {
+/**
+ * New rule (placed by specificity) or update of `id`. `applyFrom` (UI Spec v1.4 §3.25 "Áp dụng từ ngày X", only with an
+ * id): the stored rule ends X − 1 and the edit becomes a new rule from X right under it; omitted = edit in place.
+ */
+export async function saveRule(p: Period, r: RuleDraft, id?: string, applyFrom?: string): Promise<void> {
     requireApi();
-    await wiPost<WireRule[]>(`${base(p.taxId)}/rules`, toWireRule({ ...r, id }));
+    await wiPost<WireRule[]>(`${base(p.taxId)}/rules`, { ...toWireRule({ ...r, id }), applyFrom: applyFrom ?? "" });
     await afterRules(p);
 }
 export async function setRuleEnabled(p: Period, id: string, enabled: boolean): Promise<void> {
@@ -479,9 +489,32 @@ export const ruleInsertAt = (rules: Pick<JournalRule, "partnerTaxId" | "keyword"
     const at = rules.findIndex((x) => ruleScore(x) < s);
     return at < 0 ? rules.length : at;
 };
+/* ================================================================== validity (UI Spec v1.4 §3.25) */
+
+export type ValidityFilter = "active" | "upcoming" | "expired" | "all";
+/** Rule validity relative to a period: starts after it → upcoming · ends before it → expired · else active. */
+export function validityOf(r: Pick<JournalRule, "validFrom" | "validTo">, period: { from: string; to: string }): Exclude<ValidityFilter, "all"> {
+    if (r.validFrom && r.validFrom > period.to) return "upcoming";
+    if (r.validTo && r.validTo < period.from) return "expired";
+    return "active";
+}
+/** Whether the rule is valid on an ISO date (blank = unbounded). */
+export const validOn = (r: Pick<JournalRule, "validFrom" | "validTo">, date: string): boolean =>
+    (!r.validFrom || date >= r.validFrom) && (!r.validTo || date <= r.validTo);
+/** Whether two validity periods share at least one day (the duplicate warning only counts then). */
+export const periodsOverlap = (a: Pick<JournalRule, "validFrom" | "validTo">, b: Pick<JournalRule, "validFrom" | "validTo">): boolean =>
+    (!a.validFrom || !b.validTo || a.validFrom <= b.validTo) && (!b.validFrom || !a.validTo || b.validFrom <= a.validTo);
+/** ISO date + days (negative allowed). */
+export function addDays(iso: string, days: number): string {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+}
+
 /** Whether a rule posts an entry (item line, or `main` = invoice without lines). VAT / fee lines never match. */
 export function ruleMatches(r: Omit<JournalRule, "id" | "createdAt" | "hits">, e: JournalEntry): boolean {
     if (r.enabled === false || e.line === "vat" || e.line === "fee") return false;
+    if (e.date && !validOn(r, e.date)) return false;
     if (r.direction !== e.direction) return false;
     if (r.partnerTaxId?.trim() && r.partnerTaxId.trim() !== e.partnerTaxId.trim()) return false;
     const kws = keywordsOf(r);

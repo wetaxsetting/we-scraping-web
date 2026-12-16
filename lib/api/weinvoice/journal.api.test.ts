@@ -137,6 +137,8 @@ describe("auto journal (API)", () => {
         expect(calls()[0].data).toEqual({
             id: 7, direction: "purchase", partner_mst: "", partner_name: "", keyword: "bút", match: "equals", line_kind: "", vat_rate: "", main: "1561",
             counter: "331", vat_acc: "", enabled: true, src: "learned",
+            // UI Spec v1.4 §3.25 (record weinvoice-posting-rule-validity-2026-12-16): validity + "apply from"
+            valid_from: "", valid_to: "", apply_from: "",
         });
     });
 
