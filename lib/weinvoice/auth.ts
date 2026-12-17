@@ -45,7 +45,7 @@ export type CompanyChoice = { bizKey: string; companyName: string };
 
 export type LoginResult = { kind: "authenticated" } | { kind: "chooser"; companies: CompanyChoice[] };
 
-function toStoredUser(rec: LoginResponseRec | MeResponseRec): StoredUser {
+export function toStoredUser(rec: LoginResponseRec | MeResponseRec): StoredUser {
     const role = rec.auth_gr_cd === "ADMIN" ? "ADMIN" : "USER";
     const me = rec as Partial<MeResponseRec>;
     return {
@@ -63,7 +63,7 @@ function toStoredUser(rec: LoginResponseRec | MeResponseRec): StoredUser {
 }
 
 /** Error envelope → AuthError; no response → WBE_NETWORK; anything else → WBE_CLIENT_PARSE. */
-function toAuthError(err: unknown): AuthError {
+export function toAuthError(err: unknown): AuthError {
     if (err instanceof AuthError) return err;
     if (axios.isAxiosError(err)) {
         const body = err.response?.data as ApiResponse<unknown> | undefined;
@@ -73,7 +73,7 @@ function toAuthError(err: unknown): AuthError {
     return new AuthError("WBE_CLIENT_PARSE", err instanceof Error ? err.message : String(err));
 }
 
-function unwrap<T>(body: ApiResponse<T> | undefined): T {
+export function unwrap<T>(body: ApiResponse<T> | undefined): T {
     if (!body?.status) throw new AuthError("WBE_CLIENT_PARSE", "Unexpected response shape (missing `status`).");
     if (body.status.error || body.data === undefined) throw new AuthError(body.status.code, body.status.message, body.trace_id);
     return body.data;
@@ -96,36 +96,25 @@ export async function login(userId: string, password: string, bizKey?: string): 
             if (companies.length === 0) throw new AuthError("WBE_CLIENT_PARSE", "Login response had neither `access_token` nor `companies_available`.");
             return { kind: "chooser", companies };
         }
-        tokenStorage.set(data.access_token);
-        userStorage.set(toStoredUser(data));
+        storeLogin(data);
         return { kind: "authenticated" };
     } catch (err) {
         throw toAuthError(err);
     }
 }
 
-export type SignupInput = { email: string; name: string; password: string; phone?: string; companyName?: string };
+/** localStorage key: time of the last user action, shared by every tab (idle timeout, UI Spec v1.4 A6). */
+export const LAST_ACTIVE_KEY = "weinvoice.last_active";
 
-/**
- * WeInvoice self sign-up (`POST /api/v1/auth/signup`, public). The backend creates a WeInvoice-owned account and
- * signs it in — the response is a login response, stored the same way.
- * Backend record: we-scraping-api docs/features/addon-service/weinvoice/weinvoice-self-signup-2026-11-13.md
- */
-export async function signup(input: SignupInput): Promise<void> {
+/** Store a login response (sign-in, verified sign-up, accepted invite, changed password) — a sign-in is an action. */
+export function storeLogin(data: LoginResponseRec): void {
+    if (!data.access_token) throw new AuthError("WBE_CLIENT_PARSE", "Response had no `access_token`.");
+    tokenStorage.set(data.access_token);
+    userStorage.set(toStoredUser(data));
     try {
-        const res = await api.post<ApiResponse<LoginResponseRec>>("/api/v1/auth/signup", {
-            email: input.email.trim(),
-            user_nm: input.name.trim(),
-            user_pw: input.password,
-            ...(input.phone?.trim() ? { clph_no: input.phone.trim() } : {}),
-            ...(input.companyName?.trim() ? { cmpn_nm: input.companyName.trim() } : {}),
-        });
-        const data = unwrap(res.data);
-        if (!data.access_token) throw new AuthError("WBE_CLIENT_PARSE", "Sign-up response had no `access_token`.");
-        tokenStorage.set(data.access_token);
-        userStorage.set(toStoredUser(data));
-    } catch (err) {
-        throw toAuthError(err);
+        window.localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
+    } catch {
+        /* storage blocked — the idle timer then starts from page load */
     }
 }
 

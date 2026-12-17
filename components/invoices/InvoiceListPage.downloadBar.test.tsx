@@ -135,6 +135,9 @@ describe("InvoiceListPage — download bar (v1.1, v1.4 layout)", () => {
         const result = await screen.findByTestId("pdf-result");
         await waitFor(() => expect(callTo("/invoices/export/pdf-jobs/j1/file")).toHaveLength(1));
         expect(within(result).getByText("1 hoá đơn không có PDF gốc — đã dùng bản thể hiện")).toBeInTheDocument();
+        // UI Spec v1.4 G12: the successes split into PDF gốc · Bản thể hiện (job: done 1, fallback 1).
+        expect(within(result).getByTestId("pdf-real")).toHaveTextContent("1");
+        expect(within(result).getByTestId("pdf-rendered")).toHaveTextContent("1");
         // user decision 2026-11-25: "Quét email", not "Quét Gmail"
         fireEvent.click(within(result).getByRole("button", { name: "Quét email để lấy mã tra cứu cho HĐ chưa tải được" }));
         expect(h.push).toHaveBeenCalledWith("/sources/mailbox");

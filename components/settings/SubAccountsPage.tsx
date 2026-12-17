@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeft, Lock, Pencil, Send, Trash2, Unlock, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, KeyRound, Lock, Pencil, Send, Trash2, Unlock, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import PageLayout from "@/components/shared/PageLayout";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,8 @@ import { useDialog } from "@/components/shared/dialog";
 import { Modal } from "@/components/shared/Modal";
 import { StatusPill } from "@/components/shared/StatusPill";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { PERMS, PRESETS, removeSubAccount, resendInvite, saveSubAccount, setSubStatus, subAccountsAvailable, type Perm } from "@/lib/api/weinvoice/subaccounts";
+import { loadSubAccounts, PERMS, PRESETS, removeSubAccount, resendInvite, saveSubAccount, sendResetFor, setSubStatus, type Perm } from "@/lib/api/weinvoice/subaccounts";
+import type { MailStatus } from "@/lib/weinvoice/accounts";
 import { fmtDateTime } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
 import type { SubAccount } from "@/lib/api/weinvoice/mockData";
@@ -20,9 +21,8 @@ import { getState, useStore } from "@/lib/api/weinvoice/store";
 import { cn } from "@/lib/utils";
 
 /**
- * Quản lý tài khoản con (M11-F03) — Invoy layout + permissions per MST (MVP: simulated invite).
- * api mode: sub-accounts are not in the published API — a "not available on the server yet" state
- * replaces the list and the create button (no request is sent).
+ * Quản lý tài khoản con (M11-F03, UI Spec v1.4 G5) — permissions per MST. api mode: `/sub-accounts/*` (owner only);
+ * the invitation and the reset e-mail go to the employee — no code, link or ID is ever shown here (§3.23).
  */
 export default function SubAccountsPage() {
     const { t } = useTranslation();
@@ -30,6 +30,16 @@ export default function SubAccountsPage() {
     const subs = useStore((s) => s.subaccounts) ?? [];
     const conns = useStore((s) => s.connections);
     const [edit, setEdit] = useState<SubAccount | "new" | null>(null);
+    const owner = useStore((s) => (s.access?.role ?? "owner") === "owner");
+    useEffect(() => {
+        if (owner) loadSubAccounts().catch((e: Error) => toast(e.message, "error"));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [owner]);
+    /** The server could not send the e-mail → say so; else the success text. */
+    const mailToast = (m: MailStatus | null | undefined, ok: string) => {
+        if (m && !m.sent) toast(t("au.mail_fail", { e: m.error === "not_configured" ? t("au.mail_not_configured") : (m.error ?? "") }), "error");
+        else toast(ok);
+    };
     /** Runs a sub-account mutation; a backend failure (api mode) is shown, never a fake success. */
     const run = async (op: () => Promise<unknown>): Promise<boolean> => {
         try {
@@ -52,9 +62,9 @@ export default function SubAccountsPage() {
                     <h1 className="text-wb-22 font-bold tracking-wb-tight text-wb-dark">{t("sub.title")}</h1>
                     <p className="text-wb-13 text-wb-ntrl-6">{t("sub.subtitle")}</p>
                 </div>
-                {!subAccountsAvailable() ? (
+                {!owner ? (
                     <div className="rounded-lg bg-white shadow-wb-card">
-                        <EmptyState icon={<Users />} title={t("sub.title")} hint={t("common.not_on_server")} />
+                        <EmptyState icon={<Users />} title={t("sub.title")} hint={t("au.sub.owner_only")} />
                     </div>
                 ) : (
                     <>
@@ -101,16 +111,17 @@ export default function SubAccountsPage() {
                                             </td>
                                             <td className="px-3 py-2.5">
                                                 <StatusPill size="sm" label={t(`sub.st.${a.status}`)} variant={a.status === "active" ? "success" : a.status === "invited" ? "progress" : "failed"} />
+                                                {a.autoLocked && <p className="mt-1 text-wb-11 text-wb-status-rejected-text">{t("au.pf.r.locked_now")}</p>}
                                             </td>
                                             <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                                {a.status === "invited" && (
-                                                    <IconButton title={t("sub.resend")} onClick={async () => {
-                                                        if (await run(() => resendInvite(a.id))) toast(t("sub.resent", { e: a.email }));
-                                                    }}><Send /></IconButton>
+                                                {a.status === "invited" ? (
+                                                    <IconButton title={t("sub.resend")} onClick={() => void resendInvite(a.id).then((m) => mailToast(m, t("sub.resent", { e: a.email })), (e: Error) => toast(e.message, "error"))}><Send /></IconButton>
+                                                ) : (
+                                                    <IconButton title={t("au.sub.send_reset")} onClick={() => void sendResetFor(a.id).then((m) => mailToast(m, t("au.sub.reset_sent", { e: a.email })), (e: Error) => toast(e.message, "error"))}><KeyRound /></IconButton>
                                                 )}
                                                 <IconButton title={t("common.edit")} onClick={() => setEdit(a)}><Pencil /></IconButton>
-                                                <IconButton title={a.status === "locked" ? t("sub.unlock") : t("sub.lock")} onClick={() => void run(() => setSubStatus(a.id, a.status === "locked" ? "active" : "locked"))}>
-                                                    {a.status === "locked" ? <Unlock /> : <Lock />}
+                                                <IconButton title={a.status === "locked" || a.autoLocked ? t("sub.unlock") : t("sub.lock")} onClick={() => void run(() => setSubStatus(a.id, a.status === "locked" || a.autoLocked ? "active" : "locked"))}>
+                                                    {a.status === "locked" || a.autoLocked ? <Unlock /> : <Lock />}
                                                 </IconButton>
                                                 <IconButton
                                                     title={t("common.delete")}
@@ -153,15 +164,17 @@ function EditDialog({ acc, conns, onClose }: { acc: SubAccount | null; conns: { 
         if (!taxIds.length) return setErr(t("sub.err_mst"));
         if (!perms.length) return setErr(t("sub.err_perm"));
         setBusy(true);
+        let mail: MailStatus | null = null;
         try {
-            await saveSubAccount({ id: acc?.id, name: name.trim(), email: email.trim(), taxIds, perms });
+            mail = await saveSubAccount({ id: acc?.id, name: name.trim(), email: email.trim(), taxIds, perms });
         } catch (e) {
             setErr((e as Error).message);
             return;
         } finally {
             setBusy(false);
         }
-        toast(acc ? t("sub.saved") : t("sub.invited", { e: email.trim() }));
+        if (mail && !mail.sent) toast(t("au.mail_fail", { e: mail.error === "not_configured" ? t("au.mail_not_configured") : (mail.error ?? "") }), "error");
+        else toast(acc ? t("sub.saved") : t("sub.invited", { e: email.trim() }));
         onClose();
     };
 

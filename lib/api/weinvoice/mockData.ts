@@ -199,6 +199,10 @@ export type SubAccount = {
     perms: string[]; // see lib/api/weinvoice/subaccounts.ts PERMS
     status: "invited" | "active" | "locked";
     createdAt: string;
+    /** Login ID, once the invitation was accepted (api mode). */
+    loginId?: string | null;
+    /** In the 30-minute lock after 5 wrong passwords — "Mở khoá" clears it (api mode). */
+    autoLocked?: boolean;
 };
 
 /** Tax e-service portal (dichvucong.gdt.gov.vn) connection per MST — mock: no password stored. */
@@ -214,6 +218,11 @@ export type DemoState = {
     emails: EmailMessage[];
     mailboxes?: Mailbox[];
     subaccounts?: SubAccount[];
+    /**
+     * Who is signed in (UI Spec v1.4 G5, `GET /me` role + perms): `owner` sees everything, `sub` only what its
+     * permissions allow. Unset (mock mode, before hydration) = owner.
+     */
+    access?: { role: "owner" | "sub"; perms: string[] };
     portals?: PortalConnection[];
     gdtVerified?: Record<string, GdtVerified>;
     journalRules?: import("@/lib/api/weinvoice/journal").JournalRule[];

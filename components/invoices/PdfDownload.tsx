@@ -178,6 +178,19 @@ export function PdfDownloadDialog({ job: started, onClose }: { job: PdfJob | nul
                             <p className={cn("text-wb-24 font-bold", job.failed ? "text-wb-error" : "text-wb-ntrl-6")}>{job.failed}</p>
                         </div>
                     </div>
+                    {/* UI Spec v1.4 G12: the successes split into PDF gốc · Bản thể hiện (failures are the red box above). */}
+                    {job.mode !== "rendered" && (
+                        <div className="grid grid-cols-2 gap-2 text-center" data-testid="pdf-breakdown">
+                            <div className="rounded-md border border-wb-status-approved-text/30 bg-wb-status-approved-bg px-2 py-2">
+                                <p className="text-wb-22 font-bold text-wb-status-approved-text" data-testid="pdf-real">{job.done}</p>
+                                <p className="text-wb-12 text-wb-ntrl-7">{t("pdfdl.k.real")}</p>
+                            </div>
+                            <div className="rounded-md border border-wb-border-sidebar bg-wb-bg-sidebar px-2 py-2">
+                                <p className="text-wb-22 font-bold text-wb-warn-text" data-testid="pdf-rendered">{job.fallback}</p>
+                                <p className="text-wb-12 text-wb-ntrl-7">{t("pdfdl.k.rendered")}</p>
+                            </div>
+                        </div>
+                    )}
                     {job.failed > 0 ? (
                         <>
                             <div className="flex flex-wrap items-center justify-between gap-2">

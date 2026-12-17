@@ -61,5 +61,6 @@ export function AuthShell({ children }: { children: ReactNode }) {
 /** `?next=` target after sign-in / sign-up, else the dashboard (never back to an auth page). */
 export function nextPath(): string {
     const next = new URLSearchParams(window.location.search).get("next");
-    return next && next.startsWith("/") && !next.startsWith("/login") && !next.startsWith("/register") ? next : "/dashboard";
+    const auth = ["/login", "/register", "/signup", "/find-id", "/reset-password", "/invite"];
+    return next && next.startsWith("/") && !next.startsWith("//") && !auth.some((p) => next.startsWith(p)) ? next : "/dashboard";
 }

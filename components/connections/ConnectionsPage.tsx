@@ -17,6 +17,7 @@ import { addConnection, apiErrorText, changePassword, getCompanyMeta, getQuotaMa
 import { fmtDateTime } from "@/lib/weinvoice/format";
 import { useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
+import { can } from "@/lib/api/weinvoice/subaccounts";
 import type { GdtConnection } from "@/lib/weinvoice/types";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export default function ConnectionsPage() {
     const params = useSearchParams();
     const connections = useStore((s) => s.connections);
     const activeTaxId = useStore((s) => s.activeTaxId);
+    const access = useStore((s) => s.access);
     const [addOpen, setAddOpen] = useState(false);
     const [addKey, setAddKey] = useState(0); // remounts AddDialog so every open starts from an empty form
     const [pwFor, setPwFor] = useState<GdtConnection | null>(null);
@@ -53,19 +55,21 @@ export default function ConnectionsPage() {
         }
     }
 
+    // UI Spec v1.4 G5: only the owner adds / deletes MST; a sub-account needs "sync" / "connect" (the server refuses too).
+    const owner = !access || access.role === "owner";
     return (
         <PageLayout>
             <PageHeader title={t("nav.i.gdt")} subtitle={t("conn.subtitle")}>
                 <span className="text-wb-13 text-wb-ntrl-6">
                     {maxConnections === null ? t("conn.count", { n: connections.length }) : t("conn.quota", { n: connections.length, max: maxConnections })}
                 </span>
-                <Button size="md"
+                {owner && <Button size="md"
                     variant="primary"
                     icon={<Plus />}
                     onClick={() => (atLimit ? alert({ title: t("conn.err.quota"), kind: "warning", message: t("conn.err.quota_msg", { max: maxConnections }) }) : openAdd())}
                 >
                     {t("conn.add")}
-                </Button>
+                </Button>}
             </PageHeader>
 
             <div className="overflow-hidden rounded-lg shadow-wb-card">
@@ -101,10 +105,10 @@ export default function ConnectionsPage() {
                                                     {t("conn.use")}
                                                 </Button>
                                             )}
-                                            <IconButton title={t("inv.sync")} onClick={() => setSyncFor(c.taxId)}><RefreshCcw /></IconButton>
-                                            <IconButton title={t("conn.change_pw")} onClick={() => setPwFor(c)}><KeyRound /></IconButton>
-                                            <IconButton title={t("conn.edit_label")} onClick={() => setLabelFor(c)}><Pencil /></IconButton>
-                                            <IconButton
+                                            {can("sync", access) && <IconButton title={t("inv.sync")} onClick={() => setSyncFor(c.taxId)}><RefreshCcw /></IconButton>}
+                                            {can("connect", access) && <IconButton title={t("conn.change_pw")} onClick={() => setPwFor(c)}><KeyRound /></IconButton>}
+                                            {can("connect", access) && <IconButton title={t("conn.edit_label")} onClick={() => setLabelFor(c)}><Pencil /></IconButton>}
+                                            {owner && <IconButton
                                                 title={t("common.delete")}
                                                 className="hover:text-wb-red-07"
                                                 onClick={async () => {
@@ -119,7 +123,7 @@ export default function ConnectionsPage() {
                                                 }}
                                             >
                                                 <Trash2 />
-                                            </IconButton>
+                                            </IconButton>}
                                         </div>
                                     </td>
                                 </tr>

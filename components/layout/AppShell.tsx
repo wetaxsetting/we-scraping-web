@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { SessionGuard } from "@/components/auth/AccountDialogs";
 import CommandPalette from "@/components/layout/CommandPalette";
 import Header from "@/components/layout/Header";
 import Sidebar from "@/components/layout/Sidebar";
@@ -112,6 +113,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 </main>
             </div>
             <CommandPalette />
+            <SessionGuard />
         </div>
     );
 }

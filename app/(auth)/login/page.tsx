@@ -3,14 +3,19 @@
 import { ArrowLeft, Building2, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { AuthShell, nextPath } from "@/components/auth/AuthShell";
 import { LabeledCheckbox } from "@/components/shared/LabeledCheckbox";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import { storage } from "@/lib/utils";
+import { PREFILL_ID_KEY } from "@/lib/weinvoice/accounts";
 import { AuthError, login, SAVED_ID_KEY, type CompanyChoice } from "@/lib/weinvoice/auth";
+
+/** Backend codes answered after a correct password (UI Spec v1.4 A1): not verified · locked · stopped. */
+const CODE_PENDING = "WBE3052";
+const CODE_LOCKED = "WBE3053";
 
 const noSubscribe = () => () => {};
 const readSavedId = () => storage.get<string>(SAVED_ID_KEY, "");
@@ -34,7 +39,22 @@ export default function LoginPage() {
     const saveId = saveChoice ?? savedId !== "";
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
+    const [errCode, setErrCode] = useState("");
+    const [notice, setNotice] = useState("");
     const [companies, setCompanies] = useState<CompanyChoice[] | null>(null);
+
+    // After a password reset (A4) the ID comes prefilled; `?expired=1` = this session was signed out elsewhere.
+    useEffect(() => {
+        const q = new URLSearchParams(window.location.search);
+        const prefill = sessionStorage.getItem(PREFILL_ID_KEY);
+        if (prefill) {
+            sessionStorage.removeItem(PREFILL_ID_KEY);
+            setUserId(prefill);
+        }
+        if (q.get("reset") === "1") setNotice(t("au.reset.done_login"));
+        else if (q.get("expired") === "1") setNotice(t("au.login.expired"));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const goNext = () => {
         storage.set(SAVED_ID_KEY, saveId ? userId.trim() : "");
@@ -43,6 +63,7 @@ export default function LoginPage() {
 
     const attempt = async (bizKey?: string) => {
         setErr("");
+        setErrCode("");
         setBusy(true);
         try {
             const res = await login(userId.trim(), pw, bizKey);
@@ -54,7 +75,9 @@ export default function LoginPage() {
             goNext();
         } catch (e) {
             const a = e instanceof AuthError ? e : new AuthError("WBE_CLIENT_PARSE", String(e));
-            setErr(a.code === "WBE_NETWORK" ? t("login.network_error") : `${a.message} (${a.code})`);
+            setErrCode(a.code);
+            // Account states (pending / locked / stopped) are sentences for the user, not error codes.
+            setErr(a.code === "WBE_NETWORK" ? t("login.network_error") : a.code.startsWith("WBE30") ? a.message : `${a.message} (${a.code})`);
             setBusy(false);
         }
     };
@@ -123,16 +146,44 @@ export default function LoginPage() {
                             {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                         </button>
                     </div>
-                    <div className="mt-3" data-testid="login-save-id">
+                    <div className="mt-3 flex items-center justify-between" data-testid="login-save-id">
                         <LabeledCheckbox checked={saveId} onChange={setSaveId} label={t("login.save_id")} />
                     </div>
-                    {err && <p className="mt-2 text-wb-12 text-wb-status-error-text">{err}</p>}
+                    {notice && !err && (
+                        <p className="mt-2 rounded-md bg-brand-soft px-3 py-2 text-wb-12 text-brand" data-testid="login-notice">
+                            {notice}
+                        </p>
+                    )}
+                    {err && (
+                        <p className="mt-2 text-wb-12 text-wb-status-error-text" data-testid="login-err" role="alert">
+                            {err}{" "}
+                            {errCode === CODE_PENDING && (
+                                <Link href={`/signup?verify=${encodeURIComponent(userId.trim())}`} className="font-semibold text-brand underline" data-testid="login-resend">
+                                    {t("au.login.resend")}
+                                </Link>
+                            )}
+                            {errCode === CODE_LOCKED && (
+                                <Link href="/reset-password" className="font-semibold text-brand underline">
+                                    {t("au.login.go_reset")}
+                                </Link>
+                            )}
+                        </p>
+                    )}
+                    <div className="mt-3 flex justify-end gap-3 text-wb-12" data-testid="login-forgot">
+                        <Link href="/find-id" className="font-medium text-brand hover:underline">
+                            {t("au.forgot_id")}
+                        </Link>
+                        <span className="text-wb-ntrl-4">|</span>
+                        <Link href="/reset-password" className="font-medium text-brand hover:underline">
+                            {t("au.forgot_pw")}
+                        </Link>
+                    </div>
                     <Button type="submit" variant="primary" className="mt-6 h-11 w-full text-wb-15" disabled={busy}>
                         {busy ? t("login.signing_in") : t("login.submit")}
                     </Button>
                     <p className="mt-5 text-center text-wb-13 text-wb-ntrl-6">
                         {t("login.no_account")}{" "}
-                        <Link href="/register" className="font-semibold text-brand hover:underline">{t("login.register")}</Link>
+                        <Link href="/signup" className="font-semibold text-brand hover:underline">{t("login.register")}</Link>
                     </p>
                 </form>
             )}

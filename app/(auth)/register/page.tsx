@@ -1,16 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useRouter } from "next/navigation";
-
-import { AuthShell, nextPath } from "@/components/auth/AuthShell";
-import { SignupForm } from "@/components/auth/SignupForm";
-
-/** Public WeInvoice self sign-up (docs/features/weinvoice/weinvoice-self-signup-2026-11-13.md). */
+/** Old sign-up address — sign-up is now the 3-step `/signup` (UI Spec v1.4 A2). Kept so saved links still work. */
 export default function RegisterPage() {
-    const router = useRouter();
-    return (
-        <AuthShell>
-            <SignupForm onDone={() => router.replace(nextPath())} />
-        </AuthShell>
-    );
+    redirect("/signup");
 }

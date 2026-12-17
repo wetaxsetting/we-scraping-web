@@ -12,7 +12,6 @@ import { accountEmail, logout, session } from "@/lib/weinvoice/auth";
 import { LOCALE_OPTIONS, useTranslation } from "@/lib/i18n";
 import { useStore } from "@/lib/api/weinvoice/store";
 import { cn } from "@/lib/utils";
-import { subAccountsAvailable } from "@/lib/api/weinvoice/subaccounts";
 
 /**
  * Cài đặt (M11-F01) — layout of Invoy "Cài đặt": Tài khoản · Quản lý · Phiên đăng nhập,
@@ -28,6 +27,7 @@ export default function SettingsPage() {
     const tags = useStore((s) => s.tags);
     const subs = useStore((s) => s.subaccounts);
     const conns = useStore((s) => s.connections);
+    const access = useStore((s) => s.access);
 
     return (
         <PageLayout>
@@ -50,7 +50,8 @@ export default function SettingsPage() {
                     <div className="grid gap-3 sm:grid-cols-2">
                         <Tile href="/sources/gdt" icon={<Building2 />} tone="bg-wb-status-approved-bg text-wb-status-approved-text" title={t("set.tile_mst")} hint={t("set.tile_mst_hint", { mst: activeTaxId, n: conns.length })} />
                         <Tile href="/settings/tags" icon={<Tags />} tone="bg-brand-soft text-brand" title={t("set.tile_tags")} hint={t("set.tile_tags_hint", { n: tags.length })} />
-                        <Tile href="/settings/users" icon={<Users />} tone="bg-[#f3e8ff] text-[#7e22ce]" title={t("set.tile_users")} hint={subAccountsAvailable() ? t("set.tile_users_hint", { n: subs?.length ?? 0 }) : t("common.not_on_server")} />
+                        {/* G5: sub-accounts are managed by the owner only. */}
+                        {(access?.role ?? "owner") === "owner" && <Tile href="/settings/users" icon={<Users />} tone="bg-[#f3e8ff] text-[#7e22ce]" title={t("set.tile_users")} hint={t("set.tile_users_hint", { n: subs?.length ?? 0 })} />}
                         <Tile href="/settings/plan" icon={<CreditCard />} tone="bg-wb-warn-bg text-wb-warn-text" title={t("set.tile_plan")} hint={t("set.tile_plan_hint")} />
                     </div>
                 </Section>

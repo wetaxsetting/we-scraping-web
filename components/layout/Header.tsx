@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, Search, Check, ChevronDown, Globe, LogOut, Menu, X } from "lucide-react";
+import { Building2, Search, Check, ChevronDown, Globe, KeyRound, LogOut, Menu, UserRound, X } from "lucide-react";
+import { useState } from "react";
+
+import { ChangePasswordDialog } from "@/components/auth/AccountDialogs";
 
 import NotificationBell from "@/components/layout/NotificationBell";
 import { MenuItem, Popover } from "@/components/shared/Popover";
@@ -24,6 +27,8 @@ export default function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: 
     const activeTaxId = useStore((s) => s.activeTaxId);
     const current = connections.find((c) => c.taxId === activeTaxId);
     const user = session.get();
+    const access = useStore((s) => s.access);
+    const [cpOpen, setCpOpen] = useState(false);
 
     return (
         <header className="sticky top-0 z-30 flex h-[var(--h-wb-header)] w-full shrink-0 items-center justify-between bg-brand pr-3 pl-3 md:pr-4 md:pl-4">
@@ -166,15 +171,27 @@ export default function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: 
                         </button>
                     )}
                 >
-                    {() => (
+                    {(close) => (
                         <div className="py-1">
                             {/* UI Spec v1.4 B1: name · ID · e-mail (only when it differs from the ID) · role */}
                             <div className="border-b border-wb-border-sidebar px-3 py-2" data-testid="avatar-account">
                                 <p className="text-wb-13 font-semibold text-wb-ink">{user?.name}</p>
                                 {user?.userId && <p className="truncate text-wb-12 text-wb-ntrl-7" title={user.userId}>{user.userId}</p>}
                                 {user && accountEmail(user.userId) && accountEmail(user.userId) !== user.userId && <p className="truncate text-wb-12 text-wb-ntrl-6">{accountEmail(user.userId)}</p>}
-                                {user && <p className="mt-0.5 text-wb-12 text-wb-ntrl-6">{t(user.role === "ADMIN" ? "login.chooser_role_admin" : "login.chooser_role_user")}</p>}
+                                {user && <p className="mt-0.5 text-wb-12 text-wb-ntrl-6">{access ? t(access.role === "sub" ? "au.role.sub" : "au.role.owner") : t(user.role === "ADMIN" ? "login.chooser_role_admin" : "login.chooser_role_user")}</p>}
                             </div>
+                            <MenuItem icon={<UserRound />} onClick={() => {
+                                    close();
+                                    router.push("/settings/profile");
+                                }}>
+                                {t("au.profile")}
+                            </MenuItem>
+                            <MenuItem icon={<KeyRound />} onClick={() => {
+                                    close();
+                                    setCpOpen(true);
+                                }}>
+                                {t("au.cp.title")}
+                            </MenuItem>
                             <MenuItem
                                 icon={<LogOut />}
                                 onClick={async () => {
@@ -188,6 +205,7 @@ export default function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: 
                     )}
                 </Popover>
             </div>
+            <ChangePasswordDialog open={cpOpen} onClose={() => setCpOpen(false)} />
         </header>
     );
 }

@@ -29,6 +29,11 @@ const TOKEN_COOKIE = "wecms_token";
 const PUBLIC_PREFIXES = [
     "/login",
     "/register",
+    // UI Spec v1.4 A2–A5 — sign-up (incl. the e-mail verify link), find ID, reset password, accept an invitation.
+    "/signup",
+    "/find-id",
+    "/reset-password",
+    "/invite",
     "/zalo_verifierJEJW4AsQUpjSjzjijxrVJ36Us6lTw08pDJOr.html",
 ];
 

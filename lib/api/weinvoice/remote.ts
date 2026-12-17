@@ -15,7 +15,7 @@ import { bumpInvoiceList } from "@/lib/api/weinvoice/invoices";
 import { loadEmails } from "@/lib/api/weinvoice/mailbox";
 import { rememberServerLang } from "@/lib/api/weinvoice/me";
 import { DATA_SOURCE } from "@/lib/api/weinvoice/source";
-import { getState } from "@/lib/api/weinvoice/store";
+import { getState, setState } from "@/lib/api/weinvoice/store";
 import { loadCompanies, loadSyncHistory, setActiveTaxId } from "@/lib/api/weinvoice/sync";
 import { loadTags } from "@/lib/api/weinvoice/tags";
 import { toApiError, wiGet, type WeInvoiceApiError } from "@/lib/api/weinvoice/http";
@@ -58,9 +58,13 @@ export async function hydrate(): Promise<void> {
         [
             "GET /me",
             async () => {
-                const me = await wiGet<{ workingCompanyMst?: string | null; langCd?: string | null }>("/me");
+                const me = await wiGet<{ workingCompanyMst?: string | null; langCd?: string | null; role?: string | null; perms?: string[] | null }>("/me");
                 working = me.workingCompanyMst ?? "";
                 rememberServerLang(me.langCd);
+                // G5: owner vs sub-account and its permissions — the UI hides what the server would refuse.
+                setState((s) => {
+                    s.access = { role: me.role === "sub" ? "sub" : "owner", perms: me.perms ?? [] };
+                });
             },
         ],
     ]);

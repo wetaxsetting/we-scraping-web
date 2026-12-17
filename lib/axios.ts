@@ -35,13 +35,15 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-const AUTH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/signup", "/api/v1/auth/logout", "/api/v1/auth/me"];
+// Every public account endpoint (login, sign-up, find ID, reset password, invite) answers its own errors — a 401
+// there is never "the session expired" (UI Spec v1.4 §3.23).
+const AUTH_PREFIX = "/api/v1/auth/";
 
 api.interceptors.response.use(
     (response) => response,
     (error: AxiosError) => {
         const url = error.config?.url ?? "";
-        if (error.response?.status === 401 && !AUTH_PATHS.some((p) => url.endsWith(p)) && typeof window !== "undefined") {
+        if (error.response?.status === 401 && !url.includes(AUTH_PREFIX) && typeof window !== "undefined") {
             tokenStorage.clear();
             userStorage.clear();
             const next = `${window.location.pathname}${window.location.search}`;
